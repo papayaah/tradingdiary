@@ -3,9 +3,13 @@ import { db } from './db/server';
 import { engageEmailMessages as messages, engageTickets as tickets } from './db/server/schema';
 import type { EmailMessage, EmailStore, EmailTicket } from '@reactkits.dev/react-engage/server';
 
+// These Postgres timestamp columns contain UTC without an explicit offset.
+// Send ISO timestamps so browsers do not interpret receipt times as local time.
+const isoUtc = (value: string) => new Date(`${value.replace(' ', 'T').replace(/Z$/, '')}Z`).toISOString();
 function toMessage(row: typeof messages.$inferSelect): EmailMessage {
   return { ...row, providerMessageId: row.providerMessageId || undefined,
-    inReplyTo: row.inReplyTo || undefined, error: row.error || undefined, readAt: row.readAt || undefined };
+    createdAt: isoUtc(row.createdAt), inReplyTo: row.inReplyTo || undefined, error: row.error || undefined,
+    readAt: row.readAt ? isoUtc(row.readAt) : undefined };
 }
 class DuplicateMessage extends Error {}
 
@@ -22,7 +26,7 @@ export const tradingDiaryEmailStore: EmailStore = {
       .having(sql`bool_or(${messages.direction} = ${folder === 'inbox' ? 'incoming' : 'outgoing'})`)
       .orderBy(desc(lastAt)).limit(100);
     return rows.map(row => ({ ...row, subject: row.subject || '(No subject)', contactEmail: row.contactEmail || '',
-      contactName: row.contactName || undefined, status: row.status as EmailTicket['status'] }));
+      updatedAt: isoUtc(row.updatedAt), contactName: row.contactName || undefined, status: row.status as EmailTicket['status'] }));
   },
   async getConversation(id) {
     const [ticketRows, messageRows] = await Promise.all([
@@ -33,7 +37,7 @@ export const tradingDiaryEmailStore: EmailStore = {
     if (!ticket) return null;
     return { ticket: { id: ticket.id, subject: ticket.subject || 'Support request', message: ticket.message,
       userEmail: ticket.userEmail || '', userName: ticket.userName || undefined, category: ticket.category || undefined,
-      status: ticket.status as EmailTicket['status'], createdAt: ticket.createdAt }, messages: messageRows.reverse().map(toMessage) };
+      status: ticket.status as EmailTicket['status'], createdAt: isoUtc(ticket.createdAt) }, messages: messageRows.reverse().map(toMessage) };
   },
   async findMessage(id) {
     const rows = await db.select().from(messages).where(eq(messages.id, id)).limit(1);
