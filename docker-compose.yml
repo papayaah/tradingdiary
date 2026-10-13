@@ -37,6 +37,11 @@ services:
       ADMIN_EMAILS: ${ADMIN_EMAILS}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_WATCHLIST_LIMIT: ${ADMIN_WATCHLIST_LIMIT:-500}
+      # Engage helpdesk email. INBOUND_SECRET authenticates the Cloudflare email
+      # worker's POST to /api/engage?action=receive_email (incoming mail). API_KEY
+      # is the Brevo key used only for outgoing replies/broadcasts.
+      ENGAGE_INBOUND_SECRET: ${ENGAGE_INBOUND_SECRET}
+      ENGAGE_API_KEY: ${ENGAGE_API_KEY:-}
       POLYGON_API_KEY: ${POLYGON_API_KEY}
       TIINGO_API_KEY: ${TIINGO_API_KEY:-}
       EQUITIES_PROVIDER: ${EQUITIES_PROVIDER:-auto}

@@ -1,0 +1,19 @@
+name = "tradingdiary-inbound-email"
+main = "worker.js"
+compatibility_date = "2026-10-12"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# ENGAGE_INBOUND_SECRET is NOT here — it is set with `wrangler secret put ENGAGE_INBOUND_SECRET`.
+ENGAGE_ENDPOINT = "https://tradingdiary.app/api/engage"
+MAILBOX_ADDRESS = "hello@tradingdiary.app"
+# Optional: a verified Cloudflare Email Routing destination to keep full backup copies (e.g. a Gmail).
+FORWARD_TO = "davidang09@gmail.com"
+
+[[kv_namespaces]]
+binding = "INBOUND_RETRY"
+# Replace with the id returned by: npx wrangler kv namespace create INBOUND_RETRY
+id = "db40c0c290a64505a1c31882825f7909"
+
+[triggers]
+crons = ["*/5 * * * *"]
