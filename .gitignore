@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -50,6 +50,9 @@ next-env.d.ts
 *.tfstate.*
 terraform.tfvars
 terraform.tfvars.json
+
+# Cloudflare local runtime state and generated build files
+.wrangler/
 
 # misc
 .DS_Store
