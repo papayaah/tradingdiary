@@ -5,6 +5,7 @@ import { fetchCandles } from '@/lib/chart/fetch';
 import { etWallClockToEpochSeconds } from '@/lib/chart/execution-time';
 import type { OHLCCandle } from '@/lib/chart/types';
 import type { TransactionRecord } from '@/lib/db/schema';
+import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 import PaperCandleChart from './PaperCandleChart';
 
 // Interval buttons offered for an intraday trade. The duration gates which show;
@@ -18,6 +19,7 @@ const INTRADAY: { label: string; min: number }[] = [
 ];
 
 interface PaperTradeChartProps {
+  onReplayDataChange?: (snapshot: ReplayChartSnapshot | null) => void;
   symbol: string;
   date: string;
   transactions: TransactionRecord[];
@@ -31,6 +33,7 @@ export default function PaperTradeChart({
   transactions,
   highlightedExecutionId = null,
   onHover,
+  onReplayDataChange,
 }: PaperTradeChartProps) {
   // Trade span (minutes) and whether it crosses days, from the fills.
   const { spanMin, multiDay, firstEpoch, lastEpoch } = useMemo(() => {
@@ -64,6 +67,7 @@ export default function PaperTradeChart({
   }, [defaultInterval]);
 
   useEffect(() => {
+    onReplayDataChange?.(null);
     if (multiDay) return;
     let cancelled = false;
     setLoading(true);
@@ -76,6 +80,9 @@ export default function PaperTradeChart({
           setCandles([]);
           return;
         }
+        // Export from the full fetched session so the replay keeps its context
+        // even when the displayed chart is framed more tightly.
+        onReplayDataChange?.({ symbol, date, interval, candles: raw });
         // Frame tightly around the trade (first→last fill) with a buffer.
         const bufferSec = Math.max((lastEpoch - firstEpoch) * 0.4, 15 * 60);
         const lo = firstEpoch - bufferSec, hi = lastEpoch + bufferSec;
@@ -91,7 +98,7 @@ export default function PaperTradeChart({
     return () => {
       cancelled = true;
     };
-  }, [symbol, date, interval, multiDay, firstEpoch, lastEpoch]);
+  }, [symbol, date, interval, multiDay, firstEpoch, lastEpoch, onReplayDataChange]);
 
   if (multiDay) {
     return (

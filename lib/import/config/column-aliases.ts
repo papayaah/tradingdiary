@@ -9,6 +9,7 @@ export const COLUMN_ALIASES: Record<keyof NormalizedTransaction, string[]> = {
     time: ['time', 'execution time', 'trade time'],
     tradeDate: ['tradedate', 'trade date', 'settlement date'],
     accountId: ['account id', 'account', 'client account id', 'clientaccountid'],
+    ibkrTradeId: [],
     orderId: ['order id', 'trade id', 'id', 'ref', 'reference', 'order no'],
     assetClass: ['asset class', 'asset category', 'security type'],
     multiplier: ['multiplier', 'contract multiplier'],

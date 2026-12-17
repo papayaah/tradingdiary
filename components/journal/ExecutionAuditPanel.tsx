@@ -8,7 +8,11 @@ import { getCurrencySymbol } from '@/lib/currency';
 import { compareExecutionOrder } from '@/lib/trading/execution-order';
 import { copyTableToClipboard } from '@/lib/utils/table-clipboard';
 
+import CopyReplayData from './CopyReplayData';
+import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
+
 interface ExecutionAuditPanelProps {
+  replaySnapshot?: ReplayChartSnapshot | null;
   transactions: TransactionRecord[];
   highlightedExecutionId?: string | null;
   onExecutionHover?: (executionId: string | null) => void;
@@ -78,6 +82,7 @@ function buildAuditRows(transactions: TransactionRecord[]): AuditRow[] {
  */
 export default function ExecutionAuditPanel({
   transactions,
+  replaySnapshot = null,
   highlightedExecutionId = null,
   onExecutionHover,
 }: ExecutionAuditPanelProps) {
@@ -143,6 +148,8 @@ export default function ExecutionAuditPanel({
           ? 'Could not copy. Try again or select the table and copy manually.'
           : copyState === 'copied' ? 'Execution audit table copied with column headers.' : ''}
       </p>
+
+      <CopyReplayData snapshot={replaySnapshot} transactions={transactions} />
 
       <div className="overflow-x-auto rounded-lg border border-card-border">
         <table ref={tableRef} className="w-full min-w-[820px] text-[11px] tabular-nums border-collapse">

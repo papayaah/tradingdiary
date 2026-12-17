@@ -3,6 +3,7 @@ export type IbkrFlexConnectionStatus = 'active' | 'syncing' | 'error' | 'action_
 export interface IbkrFlexConnectionView {
   connected: true;
   queryId: string;
+  confirmationQueryId?: string | null;
   tokenLastFour: string;
   status: IbkrFlexConnectionStatus;
   lastSyncedAt: string | null;

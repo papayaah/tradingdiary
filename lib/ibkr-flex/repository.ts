@@ -20,6 +20,7 @@ export function connectionView(
   return {
     connected: true,
     queryId: connection.queryId,
+    confirmationQueryId: connection.confirmationQueryId,
     tokenLastFour: connection.tokenLastFour,
     status: connection.status as IbkrFlexConnectionView['status'],
     lastSyncedAt: connection.lastSyncedAt,
@@ -33,7 +34,7 @@ export function connectionView(
   };
 }
 
-export async function saveFlexConnection(userId: string, queryId: string, token: string) {
+export async function saveFlexConnection(userId: string, queryId: string, token: string, confirmationQueryId: string | null = null) {
   const now = new Date().toISOString();
   const encryptedToken = encryptFlexToken(token);
   const [connection] = await db
@@ -41,6 +42,7 @@ export async function saveFlexConnection(userId: string, queryId: string, token:
     .values({
       userId,
       queryId,
+      confirmationQueryId,
       encryptedToken,
       tokenLastFour: token.slice(-4),
       status: 'active',
@@ -54,6 +56,8 @@ export async function saveFlexConnection(userId: string, queryId: string, token:
       target: ibkrFlexConnection.userId,
       set: {
         queryId,
+        confirmationQueryId,
+        confirmationAttemptAt: null,
         encryptedToken,
         tokenLastFour: token.slice(-4),
         status: 'active',

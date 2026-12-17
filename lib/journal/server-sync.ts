@@ -89,6 +89,7 @@ export async function pushJournal(
   // overwrite metadata the user edited. The client's own snapshot push leaves it
   // false so the user's edits still propagate.
   preserveAccountMetadata = false,
+  flexSource?: 'activity' | 'confirmation',
 ): Promise<JournalPushResponse> {
   const PROGRESS_EVERY = 500;
   const conflicts: SyncConflict[] = [];
@@ -183,6 +184,7 @@ export async function pushJournal(
           accountId: accountUuid,
           idempotencyKey: key,
           sourceTradeId: t.tradeId,
+          preliminary: flexSource === 'confirmation',
           symbol: t.symbol,
           companyName: t.companyName ?? '',
           exchanges: t.exchanges ?? '',
@@ -213,6 +215,8 @@ export async function pushJournal(
         .onConflictDoUpdate({
           target: [execution.userId, execution.idempotencyKey],
           set: {
+            preliminary: flexSource === 'confirmation',
+            ...(flexSource === 'activity' ? { side: t.side } : {}),
             companyName: t.companyName ?? '',
             exchanges: t.exchanges ?? '',
             orderType: t.orderType ?? '',
@@ -235,7 +239,18 @@ export async function pushJournal(
             rev: sql`${execution.rev} + 1`,
             updatedAt: nowIso,
           },
-          setWhere: sql`${execution.commission} is distinct from ${t.commission ?? 0}
+          setWhere: flexSource === 'confirmation'
+            ? sql`${execution.preliminary} and ${execution.fxRateToAccount} is null and ${Boolean(t.fxRateToAccount)}`
+            : (!flexSource && t.tradeId.startsWith('ibkr:'))
+            ? sql`false`
+            : sql`${flexSource === 'activity' ? sql`(${execution.preliminary}
+                or ${execution.realizedPnL} is distinct from ${t.realizedPnL ?? null}
+                or ${execution.price} is distinct from ${t.price}
+                or ${execution.quantity} is distinct from ${t.quantity}
+                or ${execution.side} is distinct from ${t.side}
+                or ${execution.date} is distinct from ${t.date}
+                or ${execution.time} is distinct from ${t.time})` : sql`false`}
+            or ${execution.commission} is distinct from ${t.commission ?? 0}
             or ${execution.tradeDate} is distinct from ${t.tradeDate ?? null}
             or ${execution.totalValue} is distinct from ${t.totalValue}
             or ${execution.multiplier} is distinct from ${t.multiplier ?? 1}

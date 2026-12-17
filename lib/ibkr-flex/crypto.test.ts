@@ -18,6 +18,10 @@ describe('IBKR Flex token encryption', () => {
 
   it('rejects tampered ciphertext', () => {
     const encrypted = encryptFlexToken('12345678901234567890', SECRET);
-    expect(() => decryptFlexToken(`${encrypted.slice(0, -1)}x`, SECRET)).toThrow();
+    const parts = encrypted.split('.');
+    const ciphertext = Buffer.from(parts[3], 'base64url');
+    ciphertext[0] ^= 1;
+    parts[3] = ciphertext.toString('base64url');
+    expect(() => decryptFlexToken(parts.join('.'), SECRET)).toThrow();
   });
 });

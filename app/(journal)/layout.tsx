@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import IntradaySync from '@/components/journal/IntradaySync';
 import TopNav from '@/components/topnav/TopNav';
 import BottomNav from '@/components/sidebar/BottomNav';
 import MobileTopBar from '@/components/sidebar/MobileTopBar';
@@ -66,6 +67,7 @@ export default function JournalLayout({
                       className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${surface} pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-0`}
                       style={paperRoute ? { overscrollBehaviorY: 'contain' } : undefined}
                     >
+                      {(pathname === '/calendar' || pathname === '/dashboard') && <IntradaySync />}
                       {children}
                     </main>
                   </div>

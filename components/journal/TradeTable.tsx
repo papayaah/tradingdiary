@@ -15,6 +15,7 @@ import { getAllTags } from '@/lib/db/tags';
 import type { TagRecord, TradeNoteRecord, TransactionRecord } from '@/lib/db/schema';
 import { hydrateTradeTransactions } from '@/lib/trading/day-summaries-store';
 import TradeChart from './TradeChart';
+import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 import TradeDetailsPanel from './TradeDetailsPanel';
 import ExecutionAuditPanel from './ExecutionAuditPanel';
 import TradeJournalPanel from './TradeJournalPanel';
@@ -166,6 +167,7 @@ function TradeRow({
   onJournalChange: () => void;
 }) {
   const [showAudit, setShowAudit] = useState(false);
+  const [replaySnapshot, setReplaySnapshot] = useState<ReplayChartSnapshot | null>(null);
   const [highlightedExecutionId, setHighlightedExecutionId] = useState<string | null>(null);
   const rowRef = useRef<HTMLTableRowElement>(null);
 
@@ -341,6 +343,7 @@ function TradeRow({
                     symbol={trade.symbol}
                     date={trade.date}
                     transactions={hydratedTrade.transactions ?? []}
+                    onReplayDataChange={setReplaySnapshot}
                     highlightedExecutionId={highlightedExecutionId}
                   />
                 </div>
@@ -364,6 +367,7 @@ function TradeRow({
                 {showAudit && (
                   <div className="mt-2 animate-in fade-in slide-in-from-top-1 duration-200">
                     <ExecutionAuditPanel
+                      replaySnapshot={replaySnapshot}
                       transactions={hydratedTrade.transactions ?? []}
                       highlightedExecutionId={highlightedExecutionId}
                       onExecutionHover={setHighlightedExecutionId}

@@ -3,6 +3,7 @@ import type { AccountRecord, TransactionRecord } from '@/lib/db/schema';
 import { db } from '@/lib/db/server';
 import { ibkrFlexConnection } from '@/lib/db/server/schema';
 import { detectAndParseBroker } from '@/lib/import/registry';
+import { compareExecutionOrder } from '@/lib/trading/execution-order';
 import { toTransactionRecords } from '@/lib/import/converter';
 import type { NormalizedTransaction } from '@/lib/import/types';
 import { pushJournal } from '@/lib/journal/server-sync';
@@ -26,7 +27,7 @@ function accountClientId(brokerAccountId: string): string {
 // longer overwrites it.
 const IBKR_BASE_CURRENCY = 'USD';
 
-function buildJournalPayload(transactions: NormalizedTransaction[]): JournalPushRequest {
+export function buildJournalPayload(transactions: NormalizedTransaction[]): JournalPushRequest {
   const byBrokerAccount = new Map<string, NormalizedTransaction[]>();
   for (const transaction of transactions) {
     const brokerAccount = transaction.accountId?.trim() || 'default';
@@ -47,7 +48,21 @@ function buildJournalPayload(transactions: NormalizedTransaction[]): JournalPush
       address: '',
       importedAt: Date.now(),
     });
-    executions.push(...toTransactionRecords(rows, clientId, IBKR_BASE_CURRENCY));
+    const unique = new Map<string, NormalizedTransaction>();
+    for (const row of rows) {
+      const id = row.ibkrTradeId?.trim();
+      if (!id || !row.accountId?.trim()) {
+        throw new IbkrFlexApiError('Include account ID and TradeID in the Flex execution report.', 'missing_identity', true);
+      }
+      unique.set(id, { ...row, orderId: id });
+    }
+    const ordered = [...unique.values()].sort((a, b) =>
+      compareExecutionOrder(a, b, a.orderId, b.orderId));
+    const converted = toTransactionRecords(ordered, clientId, IBKR_BASE_CURRENCY);
+    converted.forEach((fill, index) => {
+      fill.tradeId = 'ibkr:' + brokerAccount + ':' + ordered[index].orderId;
+      executions.push(fill);
+    });
   }
 
   return {
@@ -89,6 +104,7 @@ export async function syncIbkrFlexConnection(
   userId: string,
   now = new Date(),
   onProgress?: (progress: IbkrFlexSyncProgress) => void,
+  dateRange?: { from: string; to: string },
 ): Promise<IbkrFlexSyncResult> {
   const connection = await claimConnection(userId, now);
   if (!connection) {
@@ -108,6 +124,7 @@ export async function syncIbkrFlexConnection(
       : 365;
     const statement = await retrieveFlexStatement(token, connection.queryId, {
       periodDays,
+      dateRange,
       onProgress: (event) => {
         if (event.stage === 'requesting') {
           onProgress?.({ stage: 'requesting', message: 'Requesting your report from IBKR…' });
@@ -147,7 +164,7 @@ export async function syncIbkrFlexConnection(
           } else {
             onProgress?.({ stage: 'building', message: 'Building trades…', done, total });
           }
-        }, /* preserveAccountMetadata */ true)
+        }, /* preserveAccountMetadata */ true, 'activity')
       : { adoptedExecutions: 0 };
     const nextSyncAt = nextDailyFlexSync(now);
     const syncedAt = new Date().toISOString();

@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import TradeAmounts from './TradeAmounts';
 import PaperTradeChart from '@/components/chart/PaperTradeChart';
+import CopyReplayData from './CopyReplayData';
+import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 import { loadTransactionsByIds } from '@/lib/trading/day-summaries-store';
 import { formatCurrency } from '@/lib/currency';
 import type { AggregatedTrade } from '@/lib/trading/aggregator';
@@ -40,7 +43,8 @@ interface PaperTradeDetailProps {
 }
 
 export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: PaperTradeDetailProps) {
-  const [txns, setTxns] = useState<TransactionRecord[] | null>(() => trade.transactions ?? null);
+  const [txns, setTxns] = useState<TransactionRecord[] | null>(() => trade.transactions?.length ? trade.transactions : null);
+  const [replaySnapshot, setReplaySnapshot] = useState<ReplayChartSnapshot | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   // Hydrate raw fills from ids when the cached (compact) model omits them.
@@ -64,6 +68,7 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
     return [...list].sort((a, b) => a.time.localeCompare(b.time));
   }, [txns, trade.transactions]);
 
+  const nativeCurrency = trade.currency || currency;
   const entry = fills.length ? fills[0].price : null;
   const exit = fills.length ? fills[fills.length - 1].price : null;
   const timeRange = fills.length
@@ -77,8 +82,8 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.85rem] text-ink-soft">
         {entry != null && exit != null && (
           <span>
-            Entry <span className="text-ink">{formatCurrency(entry, currency)}</span> → Exit{' '}
-            <span className="text-ink">{formatCurrency(exit, currency)}</span>
+            Entry <span className="text-ink">{formatCurrency(entry, nativeCurrency)}</span> → Exit{' '}
+            <span className="text-ink">{formatCurrency(exit, nativeCurrency)}</span>
           </span>
         )}
         <span>· {timeRange}</span>
@@ -97,6 +102,7 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
             transactions={fills}
             highlightedExecutionId={highlightedId}
             onHover={setHighlightedId}
+            onReplayDataChange={setReplaySnapshot}
           />
         </div>
 
@@ -105,6 +111,9 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
             <div className="mb-1.5 flex items-center justify-between text-[0.85rem] text-ink-soft">
               <span>Executions</span>
               <span>{trade.executions}</span>
+            </div>
+            <div className="mb-2">
+              <CopyReplayData snapshot={replaySnapshot} transactions={fills} />
             </div>
             <div className="max-h-[200px] overflow-y-auto rounded-[12px] border-[2.5px] border-line bg-paper-card p-1">
               {fills.length === 0 && (
@@ -120,7 +129,7 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
                   <span className="w-[62px] shrink-0 text-[0.8rem] text-ink-soft">{fmtTime(fill.time)}</span>
                   <span className="flex-1 truncate text-[0.82rem] text-ink">{sideLabel(fill.side)}</span>
                   <span className="shrink-0 font-sans text-[0.82rem] tabular-nums text-ink">
-                    {fill.quantity.toLocaleString()} @ {formatCurrency(fill.price, currency)}
+                    {fill.quantity.toLocaleString()} @ {formatCurrency(fill.price, fill.currency || nativeCurrency)}
                   </span>
                 </div>
               ))}
@@ -143,7 +152,7 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
       <div className="mt-3 text-[0.85rem] text-ink-soft">
         Net P&amp;L{' '}
         <span className={`font-hand text-[1.05rem] tabular-nums ${win ? 'text-paper-profit' : 'text-paper-loss'}`}>
-          {formatCurrency(trade.netPnL, currency)}
+          <TradeAmounts trade={trade} currency={currency} />
         </span>
       </div>
     </div>

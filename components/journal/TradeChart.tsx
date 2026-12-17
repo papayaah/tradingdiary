@@ -10,7 +10,10 @@ import type { CandleData } from '@/lib/chart/patterns';
 import { etWallClockToEpochSeconds } from '@/lib/chart/execution-time';
 import { getInstrumentDetails } from '@/lib/trading/instruments';
 
+import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
+
 interface TradeChartProps {
+  onReplayDataChange?: (snapshot: ReplayChartSnapshot | null) => void;
   symbol: string;
   date: string;
   transactions: TransactionRecord[];
@@ -29,6 +32,7 @@ export default function TradeChart({
   highlightedExecutionId = null,
   interval: defaultInterval = '5m',
   interactive = true,
+  onReplayDataChange,
 }: TradeChartProps) {
   const { openReplay } = useReplay();
   const [loading, setLoading] = useState(true);
@@ -48,6 +52,7 @@ export default function TradeChart({
 
     async function loadChartData() {
       setLoading(true);
+      onReplayDataChange?.(null);
       setError('');
 
       try {
@@ -71,7 +76,9 @@ export default function TradeChart({
           ? rawCandles.filter((c) => c.time >= dayStartUtc && c.time <= dayEndUtc)
           : rawCandles;
 
-        setCandles(filteredCandles.length > 0 ? filteredCandles : rawCandles);
+        const loaded = filteredCandles.length > 0 ? filteredCandles : rawCandles;
+        setCandles(loaded);
+        onReplayDataChange?.({ symbol, date, interval, candles: loaded });
         setLoading(false);
       } catch (e) {
         if (!cancelled) {
@@ -86,7 +93,7 @@ export default function TradeChart({
     return () => {
       cancelled = true;
     };
-  }, [symbol, date, interval]);
+  }, [symbol, date, interval, onReplayDataChange]);
 
   return (
     <div className="w-full h-full">
@@ -97,7 +104,7 @@ export default function TradeChart({
         transactions={transactions}
         highlightedTransactionId={highlightedExecutionId}
         interval={interval}
-        onIntervalChange={(iv) => setInterval(iv)}
+        onIntervalChange={(iv) => { if (iv !== interval) { onReplayDataChange?.(null); setInterval(iv); } }}
         availableIntervals={INTERVALS}
         interactive={interactive}
         height={360}

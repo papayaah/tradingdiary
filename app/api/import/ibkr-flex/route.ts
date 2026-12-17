@@ -33,6 +33,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const queryId = normalizeFlexQueryId(body.queryId);
     const token = normalizeFlexToken(body.token);
+    const confirmationId = body.confirmationQueryId ? normalizeFlexQueryId(body.confirmationQueryId) : null;
+    if (confirmationId === queryId) throw new Error('Use separate Activity and Trade Confirmation query IDs.');
     const current = await getFlexConnection(userId);
     if (
       current?.lastAttemptAt &&
@@ -43,7 +45,7 @@ export async function POST(request: NextRequest) {
         { status: 429 },
       );
     }
-    await saveFlexConnection(userId, queryId, token);
+    await saveFlexConnection(userId, queryId, token, confirmationId);
     const sync = await syncIbkrFlexConnection(userId);
     const connection = await getFlexConnection(userId);
     const status = sync.status === 'success' ? 200 : sync.status === 'busy' ? 409 : 422;

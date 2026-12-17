@@ -66,6 +66,7 @@ export default function IBKRFlexConnectionPanel() {
   const [working, setWorking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [confirmationQueryId, setConfirmationQueryId] = useState('');
   const [queryId, setQueryId] = useState('');
   const [token, setToken] = useState('');
   const [progress, setProgress] = useState<IbkrFlexSyncProgress | null>(null);
@@ -82,6 +83,7 @@ export default function IBKRFlexConnectionPanel() {
       const next = (await response.json()) as IbkrFlexConnectionView | null;
       setConnection(next);
       if (next) setQueryId(next.queryId);
+      setConfirmationQueryId(next?.confirmationQueryId ?? '');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not load the IBKR connection.');
     } finally {
@@ -105,7 +107,7 @@ export default function IBKRFlexConnectionPanel() {
       const response = await fetch('/api/import/ibkr-flex', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ queryId, token }),
+        body: JSON.stringify({ queryId, token, confirmationQueryId }),
       });
       const result = (await response.json()) as ConnectionResponse;
       if (result.connection) setConnection(result.connection);
@@ -289,7 +291,7 @@ export default function IBKRFlexConnectionPanel() {
             </div>
             <div className="rounded-xl border border-card-border bg-background p-4">
               <dt className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted"><KeyRound size={14} /> Connection</dt>
-              <dd className="mt-2 text-sm font-semibold text-foreground">Query {connection.queryId} · Token ••••{connection.tokenLastFour}</dd>
+              <dd className="mt-2 text-sm font-semibold text-foreground">Activity {connection.queryId} {connection.confirmationQueryId && <>· Confirmations {connection.confirmationQueryId}</>} · Token ••••{connection.tokenLastFour}</dd>
             </div>
           </dl>
 
@@ -319,7 +321,7 @@ export default function IBKRFlexConnectionPanel() {
         <div className="mt-5 rounded-xl border border-card-border bg-background p-4 sm:p-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-semibold text-foreground">
-              Flex Query ID
+              Activity Flex Query ID
               <input
                 inputMode="numeric"
                 autoComplete="off"
@@ -330,6 +332,11 @@ export default function IBKRFlexConnectionPanel() {
               />
             </label>
             <label className="text-sm font-semibold text-foreground">
+              Trade Confirmation Query ID (optional)
+              <input value={confirmationQueryId} onChange={event => setConfirmationQueryId(event.target.value.trim())}
+                inputMode="numeric" className="mt-2 w-full border border-card-border bg-background p-3 text-foreground" />
+            </label>
+            <label className="block text-sm text-foreground">
               Flex Web Service token
               <input
                 type="password"
@@ -343,7 +350,7 @@ export default function IBKRFlexConnectionPanel() {
             </label>
           </div>
           <p className="mt-3 text-xs leading-5 text-muted">
-            The token is encrypted before it is stored and is never shown again. The connector requests up to 365 days from your Activity report on each sync.
+            The token is encrypted before it is stored and is never shown again. Activity syncs daily. With a confirmation query, Calendar and Dashboard check for preliminary fills every five minutes while open.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <button

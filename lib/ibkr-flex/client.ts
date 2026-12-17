@@ -32,6 +32,7 @@ export interface IbkrFlexClientOptions {
    * builds and returns only recent activity instead of the whole year.
    */
   periodDays?: number;
+  dateRange?: { from: string; to: string };
   /** Reports the two slow phases the client controls: sending the initial
    * request and each poll while IBKR builds the report. */
   onProgress?: (event: { stage: 'requesting' | 'waiting'; attempt?: number }) => void;
@@ -55,7 +56,10 @@ async function requestText(
     // independent of the saved query's display period. First import uses the full
     // 365 (default); routine syncs pass a short window so IBKR returns only recent
     // activity instead of rebuilding the whole year.
-    if (path === 'SendRequest') {
+    if (path === 'SendRequest' && options.dateRange) {
+      url.searchParams.set('fd', options.dateRange.from);
+      url.searchParams.set('td', options.dateRange.to);
+    } else if (path === 'SendRequest') {
       const period = Math.min(365, Math.max(1, Math.round(options.periodDays ?? 365)));
       url.searchParams.set('p', String(period));
     }

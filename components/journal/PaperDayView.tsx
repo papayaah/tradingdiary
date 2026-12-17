@@ -10,6 +10,7 @@ import { onJournalSynced } from '@/lib/journal/sync-bus';
 import { getDailyNote, saveDailyNote, getAllTradeNotes, saveTradeNoteContent, tradeRef } from '@/lib/db/notes';
 import { exchangeTimeLabel } from '@/lib/trading/exchange-time';
 import { formatCurrency } from '@/lib/currency';
+import TradeAmounts from './TradeAmounts';
 import PaperTradeDetail from './PaperTradeDetail';
 import type { DailySummary } from '@/lib/trading/aggregator';
 
@@ -185,7 +186,6 @@ export default function PaperDayView({ dateParam }: { dateParam: string }) {
             {day && day.trades.map((trade) => {
               const key = trade.groupKey ?? `${trade.date}:${trade.symbol}:${selectedAccountId ?? ''}`;
               const open = expandedKey === key;
-              const win = trade.netPnL >= 0;
               return (
                 <div key={key} className="border-b-2 border-dashed border-line-soft">
                   <button
@@ -209,13 +209,7 @@ export default function PaperDayView({ dateParam }: { dateParam: string }) {
                         )}
                       </span>
                     ) : (
-                      <span className="relative isolate shrink-0">
-                        <span
-                          className="absolute -inset-x-2 inset-y-[12%] -z-10 -rotate-[1.6deg]"
-                          style={{ background: win ? 'var(--hl-green)' : 'var(--hl-red)', borderRadius: HIGHLIGHT_RADIUS }}
-                        />
-                        <span className="relative font-hand text-[1.1rem] tabular-nums text-ink">{formatCurrency(trade.netPnL, currency)}</span>
-                      </span>
+                      <TradeAmounts trade={trade} currency={currency} highlight />
                     )}
                   </button>
 

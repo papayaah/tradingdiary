@@ -83,6 +83,8 @@ export const projects = pgTable("projects", {
 export const ibkrFlexConnection = pgTable("ibkr_flex_connection", {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: 'cascade' }),
+    confirmationQueryId: text("confirmation_query_id"),
+    confirmationAttemptAt: timestamp("confirmation_attempt_at", { mode: "string" }),
     queryId: text("query_id").notNull(),
     encryptedToken: text("encrypted_token").notNull(),
     tokenLastFour: text("token_last_four").notNull(),
@@ -413,6 +415,7 @@ export const execution = pgTable("execution", {
     userId: text("user_id").notNull().references(() => user.id, { onDelete: 'cascade' }),
     accountId: uuid("account_id").notNull().references(() => tradingAccount.id, { onDelete: 'cascade' }),
     idempotencyKey: text("idempotency_key").notNull(),
+    preliminary: boolean("preliminary").notNull().default(false),
     sourceTradeId: text("source_trade_id").notNull(),
     symbol: text("symbol").notNull(),
     companyName: text("company_name").notNull().default(''),

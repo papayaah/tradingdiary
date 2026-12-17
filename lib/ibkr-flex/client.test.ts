@@ -32,6 +32,18 @@ describe('retrieveFlexStatement', () => {
     expect(String(fetchImpl.mock.calls[0][0])).toContain('&p=365'); // clamped
   });
 
+  it('requests a single trading date without a conflicting period override', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(success)).mockResolvedValueOnce(new Response(csv));
+    await retrieveFlexStatement('token', '123456', {
+      fetchImpl, sleep: async () => {}, dateRange: { from: '20261217', to: '20261217' },
+    });
+    const params = new URL(fetchImpl.mock.calls[0][0]).searchParams;
+    expect(params.get('fd')).toBe('20261217');
+    expect(params.get('td')).toBe('20261217');
+    expect(params.has('p')).toBe(false);
+    expect(new URL(fetchImpl.mock.calls[1][0]).searchParams.has('fd')).toBe(false);
+  });
+
   it('retries while IBKR is still generating error 1019', async () => {
     const generating = '<FlexStatementResponse><Status>Fail</Status><ErrorCode>1019</ErrorCode></FlexStatementResponse>';
     const fetchImpl = vi.fn()
