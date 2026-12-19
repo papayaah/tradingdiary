@@ -68,16 +68,18 @@ export default function AccountUser() {
         aria-expanded={open}
         className="flex items-center"
       >
-        {user.image ? (
-          <span
-            className="h-9 w-9 rounded-full border-2 border-line bg-cover bg-center"
-            style={{ backgroundImage: `url(${user.image})` }}
-          />
-        ) : (
-          <span className="grid h-9 w-9 place-items-center rounded-full border-2 border-line bg-paper-profit text-[13px] font-semibold text-paper-card">
-            {initialsOf(label)}
-          </span>
-        )}
+        <span
+          aria-hidden="true"
+          className="relative grid h-9 w-9 place-items-center overflow-hidden rounded-full border-2 border-line bg-muted-bg text-[13px] font-semibold text-foreground"
+        >
+          {initialsOf(label)}
+          {user.image && (
+            <span
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: `url(${JSON.stringify(user.image)})` }}
+            />
+          )}
+        </span>
       </button>
 
       {open && (

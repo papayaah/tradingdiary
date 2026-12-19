@@ -213,9 +213,10 @@ export default function PaperDayView({ dateParam }: { dateParam: string }) {
                     )}
                   </button>
 
-                  {open && (
+                  {open && selectedAccountId && (
                     <PaperTradeDetail
                       trade={trade}
+                      accountId={selectedAccountId}
                       currency={currency}
                       note={noteMap[key] ?? ''}
                       onSaveNote={(content) => saveTradeNote(trade, content)}

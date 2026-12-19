@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { DailySummary } from '@/lib/trading/aggregator';
 import { formatCurrency } from '@/lib/currency';
+import { getTradePnlDisplay } from '@/lib/trading/pnl-display';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = [
@@ -266,7 +267,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
         type="button"
         disabled={!clickable}
         onClick={() => clickable && setSelectedKey((prev) => (prev === key ? null : key))}
-        className={`relative isolate flex min-h-[clamp(84px,14vw,160px)] flex-col items-start p-2 text-left sm:p-4 ${clickable ? 'cursor-pointer' : 'cursor-default'} ${selectedKey === key ? 'bg-paper-2/60' : ''}`}
+        className={`relative isolate flex min-w-0 min-h-[clamp(84px,14vw,160px)] flex-col items-start p-[clamp(0.5rem,1cqw,1rem)] text-left ${clickable ? 'cursor-pointer' : 'cursor-default'} ${selectedKey === key ? 'bg-paper-2/60' : ''}`}
       >
         <span className={`text-[clamp(0.8rem,1.6vw,1.1rem)] ${s ? 'text-ink' : 'text-ink-soft'}`}>
           {monthStart ? (
@@ -285,7 +286,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
               className="absolute -inset-x-2 inset-y-[14%] -z-10 -rotate-[1.6deg]"
               style={{ background: win ? 'var(--hl-green)' : 'var(--hl-red)', borderRadius: HIGHLIGHT_RADIUS }}
             />
-            <span className="relative font-hand text-[clamp(1.1rem,2.6vw,2rem)] tabular-nums text-ink">
+            <span className="relative whitespace-nowrap font-hand text-[clamp(1rem,2cqw,2rem)] tabular-nums text-ink">
               {shortPnL(s.totalPnL)}
             </span>
           </span>
@@ -340,7 +341,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
           </g>
         </svg>
 
-        <div className="relative z-10 grid grid-cols-8">
+        <div className="relative z-10 grid auto-rows-fr grid-cols-8">
           {weekList.map((week, wi) => {
             const wk = weekNetOf(week);
             return (
@@ -363,22 +364,32 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
 
   const tradeRows = (summary: DailySummary) => (
     <div className="divide-y divide-line-soft">
-      {summary.trades.map((trade, i) => (
-        <div key={trade.groupKey ?? `${trade.symbol}-${trade.firstTradeTime}-${i}`} className="flex items-center gap-3 py-2">
-          <span className="min-w-0 flex-1">
-            <span className="block text-[0.95rem] text-ink">{trade.symbol}</span>
-            {trade.companyName && (
-              <span className="block truncate text-[0.78rem] text-ink-soft">{trade.companyName}</span>
-            )}
-          </span>
-          <span className="shrink-0 whitespace-nowrap text-[0.8rem] text-ink-soft">
-            {trade.side} · {trade.executions} exec
-          </span>
-          <span className={`shrink-0 font-hand text-[1.05rem] tabular-nums ${trade.netPnL >= 0 ? 'text-paper-profit' : 'text-paper-loss'}`}>
-            {formatCurrency(trade.netPnL, currency)}
-          </span>
-        </div>
-      ))}
+      {summary.trades.map((trade, i) => {
+        const pnl = getTradePnlDisplay(trade, currency, false);
+        return (
+          <div key={trade.groupKey ?? `${trade.symbol}-${trade.firstTradeTime}-${i}`} className="flex items-center gap-3 py-2">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.95rem] text-ink">{trade.symbol}</span>
+              {trade.companyName && (
+                <span className="block truncate text-[0.78rem] text-ink-soft">{trade.companyName}</span>
+              )}
+            </span>
+            <span className="shrink-0 whitespace-nowrap text-[0.8rem] text-ink-soft">
+              {trade.side} · {trade.executions} exec
+            </span>
+            <span className="flex shrink-0 flex-col items-end whitespace-nowrap tabular-nums">
+              <span className={`font-hand text-[1.05rem] ${pnl.primaryAmount >= 0 ? 'text-paper-profit' : 'text-paper-loss'}`}>
+                {formatCurrency(pnl.primaryAmount, pnl.primaryCurrency)}
+              </span>
+              {pnl.secondaryCurrency && pnl.secondaryAmount != null && (
+                <span className="text-xs text-ink-soft">
+                  {formatCurrency(pnl.secondaryAmount, pnl.secondaryCurrency)}
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 
@@ -410,7 +421,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
   );
 
   return (
-    <div>
+    <div className="@container">
       {/* Hand-drawn wobble filter — defined once, referenced by the grid lines. */}
       <svg width="0" height="0" className="absolute" aria-hidden="true">
         <filter id="calendar-rough">
@@ -516,7 +527,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
       </div>
 
       {/* Desktop: the wobbly grid with weekly totals. */}
-      <div className="hidden sm:block">
+      <div className="hidden @min-[48rem]:block">
         <div className="grid grid-cols-8 pb-3 text-center font-hand text-[clamp(0.9rem,2vw,1.4rem)] text-ink">
           {WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
           <div className="text-ink-soft">Week</div>
@@ -535,7 +546,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
       </div>
 
       {/* Phone: a day-by-day agenda; each day expands to its trades. */}
-      <div className="border-t-2 border-dashed border-line-soft sm:hidden">
+      <div className="border-t-2 border-dashed border-line-soft @min-[48rem]:hidden">
         {agendaDays.length === 0 ? (
           <div className="py-12 text-center text-[1rem] text-ink-soft">No trades in this range.</div>
         ) : (

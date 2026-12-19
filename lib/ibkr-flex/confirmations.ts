@@ -32,18 +32,31 @@ export async function parseConfirmations(csv: string) {
   return parsed.transactions;
 }
 
-export async function syncConfirmations(userId: string, now = new Date()) {
+// After Manila midnight the US trading day is still in progress.
+export function confirmationRange(now: Date) {
+  const formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' });
+  const from = formatter.format(new Date(now.getTime() - 86_400_000));
+  return { from: from.replaceAll('-', ''), to: formatter.format(now).replaceAll('-', '') };
+}
+
+export async function syncConfirmations(userId: string, now = new Date(), manual = false) {
   const [claim] = await db.update(connection).set({ confirmationAttemptAt: now.toISOString() })
     .where(and(eq(connection.userId, userId), isNotNull(connection.confirmationQueryId),
       or(isNull(connection.confirmationAttemptAt), lt(connection.confirmationAttemptAt,
-        new Date(now.getTime() - 295_000).toISOString())))).returning();
+        new Date(now.getTime() - (manual ? 60_000 : 295_000)).toISOString())))).returning();
   if (!claim?.confirmationQueryId) return null;
-  // Use the Manila calendar date explicitly, including overnight futures.
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' }).format(now).replaceAll('-', '');
-  const csv = await retrieveFlexStatement(decryptFlexToken(claim.encryptedToken), claim.confirmationQueryId,
-    { dateRange: { from: day, to: day } });
-  const rows = await parseConfirmations(csv);
-  if (rows.some(row => row.tradeDate !== day)) throw new Error('Unexpected confirmation trading date.');
+  const dateRange = confirmationRange(now);
+  // IBKR can return a stale combined report while the individual days have new fills.
+  const token = decryptFlexToken(claim.encryptedToken);
+  const rows = [];
+  for (const day of [dateRange.from, dateRange.to]) {
+    const csv = await retrieveFlexStatement(token, claim.confirmationQueryId, {
+      dateRange: { from: day, to: day },
+    });
+    const fills = await parseConfirmations(csv);
+    if (fills.some(row => row.tradeDate !== day)) throw new Error('Unexpected confirmation trading date.');
+    rows.push(...fills);
+  }
   if (!rows.length) return 0;
   const payload = buildJournalPayload(rows);
   const accounts = await db.select({ id: tradingAccount.clientAccountId, currency: tradingAccount.currency })

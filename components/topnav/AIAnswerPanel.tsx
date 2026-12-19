@@ -15,12 +15,12 @@ import AnswerContent from './AnswerContent';
  * (above the mobile tab bar) on phones.
  */
 export default function AIAnswerPanel() {
-  const { status, question, dropdownOpen, setDropdownOpen, dismiss } = useJournalAI();
+  const { status, history, dropdownOpen, setDropdownOpen, dismiss } = useJournalAI();
   // Surface once the result (or error) is ready and the search has closed.
-  const ready = (status === 'answer' || status === 'error') && !dropdownOpen;
+  const ready = (status === 'answer' || status === 'error' || (status === 'loading' && history.length > 0)) && !dropdownOpen;
   // Still working after the user moved on — show a lightweight indicator so the
   // pending answer isn't a mystery.
-  const pending = status === 'loading' && !dropdownOpen;
+  const pending = status === 'loading' && !ready && !dropdownOpen;
 
   useEffect(() => {
     if (!ready) return;
@@ -68,7 +68,6 @@ export default function AIAnswerPanel() {
         <Sparkles size={18} className="mt-0.5 shrink-0 text-paper-profit" />
         <div className="min-w-0 flex-1">
           <div className="font-hand text-[13px] text-ink-soft">Ask your journal</div>
-          <div className="text-[15px] text-ink">{question}</div>
         </div>
         <button
           type="button"

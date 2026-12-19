@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { useJournalAI } from '@/contexts/JournalAIContext';
 
@@ -55,30 +55,60 @@ function SimpleMarkdown({ text }: { text: string }) {
 /** The AI answer body (loading / answer / error), shared by the dropdown and the
  * floating panel so they render identically. */
 export default function AnswerContent() {
-  const { status, answer, error } = useJournalAI();
+  const { status, question, answer, error, history, followUp } = useJournalAI();
+  const [draft, setDraft] = useState('');
+  const latest = useRef<HTMLDivElement>(null);
 
-  if (status === 'loading') {
-    return (
-      <div className="flex items-center gap-2 text-[14px] text-ink-soft">
-        <LoaderCircle size={16} className="animate-spin" /> Reading your trades…
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (history.length) latest.current?.scrollIntoView({ block: 'nearest' });
+  }, [history.length, status]);
 
-  if (status === 'answer' && answer) {
-    return (
-      <>
-        <SimpleMarkdown text={answer.answer} />
-        <div className="mt-4 flex items-center gap-1.5 text-[12.5px] text-ink-soft">
-          <Sparkles size={13} className="text-paper-profit" /> Grounded on your real trades
+  return (
+    <>
+      {history.map((turn, index) => (
+        <div key={index} className="mb-4 border-b border-card-border pb-3">
+          <p className="text-sm text-muted">{turn.question}</p>
+          <SimpleMarkdown text={turn.answer} />
         </div>
-      </>
-    );
-  }
-
-  if (status === 'error') {
-    return <div className="text-[14px] text-ink">{error}</div>;
-  }
-
-  return null;
+      ))}
+      <div ref={latest}>
+        <p className="mb-2 text-sm text-muted">{question}</p>
+        {status === 'loading' && (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted">
+            <LoaderCircle size={16} className="animate-spin" /> Reading your trades…
+          </div>
+        )}
+        {status === 'answer' && answer && (
+          <>
+            <SimpleMarkdown text={answer.answer} />
+            <div className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+              <Sparkles size={13} className="text-profit" /> Grounded on your real trades
+            </div>
+          </>
+        )}
+        {status === 'error' && <div role="alert" className="text-sm text-loss">{error}</div>}
+        <form
+          className="mt-4 flex gap-2 border-t border-card-border pt-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!draft.trim() || status === 'loading') return;
+            followUp(draft);
+            setDraft('');
+          }}
+        >
+          <input
+            aria-label="Ask a follow-up"
+            placeholder="Ask a follow-up…"
+            value={draft}
+            maxLength={2000}
+            onChange={(event) => setDraft(event.target.value)}
+            className="min-w-0 flex-1 rounded-md border border-card-border bg-background px-2 py-1.5 text-sm text-foreground"
+          />
+          <button type="submit" disabled={!draft.trim() || status === 'loading'} className="rounded-md border border-card-border px-2 py-1.5 text-sm text-foreground disabled:opacity-50">
+            Send
+          </button>
+        </form>
+      </div>
+    </>
+  );
 }

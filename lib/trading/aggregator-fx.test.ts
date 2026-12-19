@@ -51,4 +51,25 @@ describe('historical FX P&L aggregation', () => {
     expect(trade.accountCurrency).toBe('USD');
     expect(trade.fxRateDate).toBe('20260625');
   });
+
+  it('discards an unmatched short when the broker opens a new long', () => {
+    const [day] = aggregateByDay([
+      transaction({ date: '20260624', side: 'SELLTOOPEN', price: 20, totalValue: 200 }),
+      transaction({}),
+      transaction({ side: 'SELLTOCLOSE', time: '10:00:00', price: 110, totalValue: 1100 }),
+    ]);
+    expect(day.trades[0].netPnL).toBeCloseTo(80);
+    expect(day.trades[0].netQuantity).toBe(0);
+  });
+
+  it('balances a short round trip with an early cover timestamp before the next day', () => {
+    const [next, day] = aggregateByDay([
+      transaction({ side: 'BUYTOCLOSE' }),
+      transaction({ side: 'SELLTOOPEN', time: '10:00:00', price: 110, totalValue: 1100 }),
+      transaction({ date: '20260626', side: 'SELLTOOPEN' }),
+    ]);
+    expect(day.trades[0].netPnL).toBeCloseTo(80);
+    expect(day.trades[0].netQuantity).toBe(0);
+    expect(Math.abs(next.trades[0].netQuantity)).toBe(10);
+  });
 });

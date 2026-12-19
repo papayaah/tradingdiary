@@ -1,4 +1,5 @@
 import type { TransactionRecord } from '../db/schema';
+import { compareExecutionOrder } from './execution-order';
 import { tradingDayFor } from './trading-day';
 import { splitIntoTradeGroups } from './trade-groups';
 
@@ -143,6 +144,7 @@ interface DateAccum {
   closeReportedCount: number;
   unrealizedPnL?: number; // Capture imported value
   unrealizedPnLAccount?: number;
+  startPosition: number;
   // Snapshot of the running position at the END of this date
   endPosition: number;
   endAvgCost: number;
@@ -193,11 +195,7 @@ export function aggregateByDay(
     // is *attributed* to — reordering the matching itself pairs closes with the
     // wrong lots and produces nonsensical P&L. Sort by raw timestamp here and
     // bucket each closing trade's realized P&L into its trading day below.
-    entries.sort((a, b) => {
-      const dateCmp = a.t.date.localeCompare(b.t.date);
-      if (dateCmp !== 0) return dateCmp;
-      return timeToMinutes(a.t.time) - timeToMinutes(b.t.time);
-    });
+    entries.sort(({ t: a }, { t: b }) => compareExecutionOrder(a, b, a.tradeId, b.tradeId));
 
     // Side is derived PER TRADING DAY (see the trade build below), never once per
     // symbol: a symbol shorted on one day and traded long on another must show the
@@ -211,7 +209,7 @@ export function aggregateByDay(
     // One accumulator per trading day, keyed by that day.
     const accumsByDate = new Map<string, DateAccum>();
 
-    for (const { t, eDate } of entries) {
+    for (const [index, { t, eDate }] of entries.entries()) {
       let accum = accumsByDate.get(eDate);
       if (!accum) {
         accum = {
@@ -228,6 +226,7 @@ export function aggregateByDay(
           closeCount: 0,
           closeReportedCount: 0,
           unrealizedPnL: undefined,
+          startPosition: runningPosition,
           endPosition: 0,
           endAvgCost: 0,
           side: 'LONG', // placeholder; set per day at trade-build time
@@ -253,6 +252,13 @@ export function aggregateByDay(
         accum.unrealizedPnLAccount = t.unrealizedPnL * fxRate(t);
       }
 
+      // An explicit open in the opposite direction starts a new position.
+      // Incomplete history can otherwise leave stale lots in the FIFO queue.
+      const longPosition = t.side === 'BUYTOOPEN' || t.side === 'SELLTOCLOSE';
+      if ((longPosition && runningPosition < 0) || (!longPosition && runningPosition > 0)) {
+        openLots.length = 0;
+        runningPosition = 0;
+      }
       if (isOpening && qty > 0) {
         openLots.push({
           qty,
@@ -302,7 +308,7 @@ export function aggregateByDay(
 
         accum.realizedCommission += t.commission;
         accum.realizedCommissionAccount += t.commission * fxRate(t);
-        runningPosition += (t.side === 'BUYTOCLOSE' ? qty : -qty);
+        runningPosition += (t.side === 'BUYTOCLOSE' ? 1 : -1) * (qty - remaining);
       }
 
       // Snapshot open-lot state after this trade. Since the trading day only
@@ -313,6 +319,36 @@ export function aggregateByDay(
       const openCost = openLots.reduce((s, l) => s + l.qty * l.entryPrice, 0);
       accum.endPosition = Math.round(runningPosition * 100) / 100;
       accum.endAvgCost = openQty > 0.001 ? openCost / openQty : 0;
+      if (entries[index + 1]?.eDate === eDate) continue;
+
+      // A complete intraday round trip can be priced directly even when the
+      // confirmation timestamps place a buy-to-close before its short sale.
+      if (!accum.startPosition && !accum.closeReportedCount && accum.closeCount > 0) {
+        const fills = accum.transactions;
+        const rate = fxRate(fills[0]);
+        let longQty = 0;
+        let shortQty = 0;
+        for (const fill of fills) {
+          const qty = Math.abs(fill.quantity);
+          if (fill.side === 'BUYTOOPEN') longQty += qty;
+          if (fill.side === 'SELLTOCLOSE') longQty -= qty;
+          if (fill.side === 'SELLTOOPEN') shortQty += qty;
+          if (fill.side === 'BUYTOCLOSE') shortQty -= qty;
+        }
+        if (!longQty && !shortQty && fills.every(fill => fxRate(fill) === rate)) {
+          accum.realizedGross = fills.reduce((total, fill) => {
+            const value = Math.abs(fill.quantity * fill.price) * contractFactor(fill);
+            return total + (fill.side.startsWith('BUY') ? -value : value);
+          }, 0);
+          accum.realizedCommission = fills.reduce((total, fill) => total + fill.commission, 0);
+          accum.realizedGrossAccount = accum.realizedGross * rate;
+          accum.realizedCommissionAccount = accum.realizedCommission * rate;
+          openLots.length = 0;
+          runningPosition = 0;
+          accum.endPosition = 0;
+          accum.endAvgCost = 0;
+        }
+      }
     }
   }
 

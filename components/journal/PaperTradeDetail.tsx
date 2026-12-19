@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import TradeAmounts from './TradeAmounts';
 import PaperTradeChart from '@/components/chart/PaperTradeChart';
 import CopyReplayData from './CopyReplayData';
+import ExecutionAuditPanel from './ExecutionAuditPanel';
 import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 import { loadTransactionsByIds } from '@/lib/trading/day-summaries-store';
 import { formatCurrency } from '@/lib/currency';
@@ -37,36 +38,51 @@ function sideLabel(side: TransactionRecord['side']): string {
 
 interface PaperTradeDetailProps {
   trade: AggregatedTrade;
+  accountId: string;
   currency: string;
   note: string;
   onSaveNote: (content: string) => void;
 }
 
-export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: PaperTradeDetailProps) {
-  const [txns, setTxns] = useState<TransactionRecord[] | null>(() => trade.transactions?.length ? trade.transactions : null);
+export default function PaperTradeDetail({ trade, accountId, currency, note, onSaveNote }: PaperTradeDetailProps) {
+  const [loaded, setLoaded] = useState<{
+    trade: AggregatedTrade;
+    fills?: TransactionRecord[];
+  } | null>(null);
   const [replaySnapshot, setReplaySnapshot] = useState<ReplayChartSnapshot | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
-  // Hydrate raw fills from ids when the cached (compact) model omits them.
   useEffect(() => {
-    if (txns !== null) return;
-    const ids = trade.transactionIds ?? [];
-    if (!ids.length) return;
-    let active = true;
-    loadTransactionsByIds(ids)
-      .then((records) => {
-        if (active) setTxns(records);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [trade.transactionIds, txns]);
+    if (trade.transactions?.length) return;
+    const controller = new AbortController();
+    async function load() {
+      const ids = trade.transactionIds ?? [];
+      const local = await loadTransactionsByIds(ids).catch(() => []);
+      if (controller.signal.aborted) return;
+      if (ids.length && local.length === ids.length && local.length === trade.executions) {
+        setLoaded({ trade, fills: local });
+        return;
+      }
+      const params = new URLSearchParams({ accountId, day: trade.date });
+      const response = await fetch(`/api/dashboard/activity?${params}`, { signal: controller.signal });
+      if (!response.ok) throw new Error('Execution request failed');
+      const { transactions } = await response.json() as { transactions: TransactionRecord[] };
+      const wanted = new Set(ids);
+      const fills = transactions.filter(fill => wanted.size ? wanted.has(fill.tradeId) : fill.symbol === trade.symbol);
+      if (fills.length !== trade.executions) throw new Error('Execution count mismatch');
+      if (!controller.signal.aborted) setLoaded({ trade, fills });
+    }
+    void load().catch((error) => {
+      if (!controller.signal.aborted) console.warn('[executions] Load failed', error.message);
+      if (!controller.signal.aborted) setLoaded({ trade });
+    });
+    return () => controller.abort();
+  }, [trade, accountId]);
 
   const fills = useMemo(() => {
-    const list = txns ?? trade.transactions ?? [];
-    return [...list].sort((a, b) => a.time.localeCompare(b.time));
-  }, [txns, trade.transactions]);
+    const records = trade.transactions?.length ? trade.transactions : loaded?.trade === trade ? loaded.fills : undefined;
+    return [...(records ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  }, [loaded, trade]);
 
   const nativeCurrency = trade.currency || currency;
   const entry = fills.length ? fills[0].price : null;
@@ -92,6 +108,17 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
         <span>· {trade.executions} fills</span>
       </div>
 
+      {fills.length > 0 && (
+        <div className="mt-4 min-w-0 rounded-lg border border-card-border bg-card-bg p-3">
+          <ExecutionAuditPanel
+            collapsible
+            transactions={fills}
+            highlightedExecutionId={highlightedId}
+            onExecutionHover={setHighlightedId}
+          />
+        </div>
+      )}
+
       {/* Chart snapshot + executions + reflection, all visible so hovering a
           fill can highlight it on the chart. */}
       <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_300px]">
@@ -112,12 +139,12 @@ export default function PaperTradeDetail({ trade, currency, note, onSaveNote }: 
               <span>Executions</span>
               <span>{trade.executions}</span>
             </div>
-            <div className="mb-2">
+            <div className="mb-2 space-y-2">
               <CopyReplayData snapshot={replaySnapshot} transactions={fills} />
             </div>
             <div className="max-h-[200px] overflow-y-auto rounded-[12px] border-[2.5px] border-line bg-paper-card p-1">
               {fills.length === 0 && (
-                <div className="px-2 py-3 text-center text-[0.85rem] text-ink-soft">No execution detail.</div>
+                <div className="px-2 py-3 text-center text-[0.85rem] text-ink-soft">{loaded?.trade === trade ? 'Could not load executions. Close and reopen this trade to retry.' : 'Loading executions…'}</div>
               )}
               {fills.map((fill) => (
                 <div

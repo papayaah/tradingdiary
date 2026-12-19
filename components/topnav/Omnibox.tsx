@@ -48,7 +48,7 @@ function groupResults(results: SearchResult[]) {
  */
 export default function Omnibox() {
   const router = useRouter();
-  const { ask, status: aiStatus, question: aiQuestion, setDropdownOpen } = useJournalAI();
+  const { ask, status: aiStatus, setDropdownOpen } = useJournalAI();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -193,7 +193,6 @@ export default function Omnibox() {
               >
                 <ArrowLeft size={14} /> Back to results
               </button>
-              <div className="mb-2 text-[13px] text-ink-soft">{`“${aiQuestion}”`}</div>
               <AnswerContent />
             </div>
           ) : (

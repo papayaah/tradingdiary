@@ -5,76 +5,76 @@ let dbPromise: Promise<IDBPDatabase<TradingDiaryDB>> | null = null;
 
 export function getDB(): Promise<IDBPDatabase<TradingDiaryDB>> {
   if (!dbPromise) {
-    dbPromise = openDB<TradingDiaryDB>('tradingdiary', 9, {
+    dbPromise = openDB<TradingDiaryDB>('tradingdiary', 10, {
       upgrade(db, oldVersion) {
-        if (oldVersion < 1) {
+        if (!db.objectStoreNames.contains('accounts')) {
           db.createObjectStore('accounts', { keyPath: 'accountId' });
+        }
 
+        if (!db.objectStoreNames.contains('transactions')) {
           const txStore = db.createObjectStore('transactions', { keyPath: 'tradeId' });
           txStore.createIndex('by-date', 'date');
           txStore.createIndex('by-symbol', 'symbol');
           txStore.createIndex('by-date-symbol', ['date', 'symbol']);
           txStore.createIndex('by-accountId', 'accountId');
+        }
 
+        if (!db.objectStoreNames.contains('positions')) {
           const posStore = db.createObjectStore('positions', {
             keyPath: 'id',
             autoIncrement: true,
           });
           posStore.createIndex('by-accountId', 'accountId');
           posStore.createIndex('by-symbol', 'symbol');
-
-          db.createObjectStore('dailyNotes', { keyPath: ['date', 'accountId'] });
-          db.createObjectStore('tradeNotes', { keyPath: ['date', 'symbol', 'accountId'] });
         }
 
-        if (oldVersion < 2) {
+        if (!db.objectStoreNames.contains('dailyNotes')) {
+          db.createObjectStore('dailyNotes', { keyPath: ['date', 'accountId'] });
+        }
+
+        if (!db.objectStoreNames.contains('tradeAIReviews')) {
           // AI trade reviews — stored separately from human notes so they never clobber
           // user input. Indexed by tradeGroupId (now the flat-to-flat trade-group key).
           const reviewStore = db.createObjectStore('tradeAIReviews', { keyPath: 'id' });
           reviewStore.createIndex('by-tradeGroup', 'tradeGroupId');
         }
 
-        if (oldVersion < 3) {
-          // Trade notes move from a day+symbol key to one note per flat-to-flat
-          // round trip (keyed by the trade-group key). Recreate the store; prior
-          // notes were keyed at day+symbol granularity and are not carried over.
-          if (db.objectStoreNames.contains('tradeNotes')) {
-            db.deleteObjectStore('tradeNotes');
-          }
+        if (oldVersion < 3 && db.objectStoreNames.contains('tradeNotes')) {
+          db.deleteObjectStore('tradeNotes');
+        }
+        if (!db.objectStoreNames.contains('tradeNotes')) {
           db.createObjectStore('tradeNotes', { keyPath: 'tradeGroupKey' });
         }
 
-        if (oldVersion < 4) {
+        if (!db.objectStoreNames.contains('cashFlows')) {
           // Cash flows (deposits/withdrawals/interest/dividends/fees) — tracked
           // separately from trades so account equity isn't conflated with them.
           const cashStore = db.createObjectStore('cashFlows', { keyPath: 'id' });
           cashStore.createIndex('by-accountId', 'accountId');
         }
 
-        if (oldVersion < 5) {
+        if (!db.objectStoreNames.contains('tags')) {
           // Reusable categorized tags applied to trades.
           db.createObjectStore('tags', { keyPath: 'id' });
         }
 
-        if (oldVersion < 6) {
+        if (!db.objectStoreNames.contains('importBatches')) {
           // Import history — one record per import action, holding the exact
           // execution ids it created so a batch can be undone in isolation.
           const batchStore = db.createObjectStore('importBatches', { keyPath: 'id' });
           batchStore.createIndex('by-accountId', 'accountId');
         }
 
-        if (oldVersion < 7) {
+        if (!db.objectStoreNames.contains('strategies')) {
           // Reusable strategies / playbooks linked to trades.
           db.createObjectStore('strategies', { keyPath: 'id' });
         }
 
-        if (oldVersion < 9) {
-          // Pre-launch destructive reset of the derived read model. Version 9 is
-          // the first cache-coherent shape: summary rows are valid only when a
-          // matching per-account completion marker exists.
-          if (db.objectStoreNames.contains('daySummaries')) {
-            db.deleteObjectStore('daySummaries');
-          }
+        // Summary rows and completion markers form one derived cache.
+        if (oldVersion < 9 || !db.objectStoreNames.contains('daySummaries') ||
+            !db.objectStoreNames.contains('daySummaryMeta')) {
+          if (db.objectStoreNames.contains('daySummaryMeta')) db.deleteObjectStore('daySummaryMeta');
+          if (db.objectStoreNames.contains('daySummaries')) db.deleteObjectStore('daySummaries');
           const summaryStore = db.createObjectStore('daySummaries', {
             keyPath: ['accountId', 'date'],
           });

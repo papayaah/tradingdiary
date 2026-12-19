@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 import { useAccount } from '@/contexts/AccountContext';
@@ -23,7 +23,11 @@ interface JournalAIState {
   setDropdownOpen: (open: boolean) => void;
   ask: (question: string) => void;
   dismiss: () => void;
+  history: JournalTurn[];
+  followUp: (question: string) => void;
 }
+
+type JournalTurn = { question: string; answer: string };
 
 const JournalAIContext = createContext<JournalAIState | null>(null);
 
@@ -40,22 +44,40 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
   const { selectedAccountId } = useAccount();
   const aiContext = useAIManagementContextOptional();
 
+  const scope = JSON.stringify([session?.user.id, selectedAccountId]);
+  const [threadScope, setThreadScope] = useState(scope);
+  const [history, setHistory] = useState<JournalTurn[]>([]);
   const [status, setStatus] = useState<Status>('idle');
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<JournalAssistantResponse | null>(null);
   const [error, setError] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), [scope]);
+
   const signedIn = Boolean(session?.user);
 
-  const dismiss = useCallback(() => {
+  const resetThread = useCallback(() => {
+    setHistory([]);
     setStatus('idle');
     setAnswer(null);
     setError('');
     setQuestion('');
   }, []);
 
-  const ask = useCallback(async (raw: string) => {
+  if (!isPending && threadScope !== scope) {
+    setThreadScope(scope);
+    resetThread();
+  }
+
+  const dismiss = useCallback(() => {
+    request.current?.abort();
+    resetThread();
+  }, [resetThread]);
+
+  const ask = useCallback(async (raw: string, followUp = false) => {
     const content = raw.trim();
     // One question at a time — a second request while loading would burn another
     // credit for no benefit.
@@ -66,16 +88,26 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const previous = followUp
+      ? answer ? [...history, { question, answer: answer.answer }] : history
+      : [];
+    setHistory(previous);
     setQuestion(content);
     setAnswer(null);
     setError('');
     setStatus('loading');
 
+    const controller = new AbortController();
+    request.current = controller;
     const config = aiContext?.config;
-    const custom = config?.type === 'custom-llm' ? config.customLLM : undefined;
+    // Local development uses the Gemini key configured on the dev server.
+    const custom = process.env.NODE_ENV !== 'development' && config?.type === 'custom-llm'
+      ? config.customLLM
+      : undefined;
     try {
       const response = await fetch('/api/ai/journal-assistant', {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(custom?.apiKey ? { 'x-api-key': custom.apiKey } : {}),
@@ -83,7 +115,13 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
           ...(custom?.model ? { 'x-model': custom.model } : {}),
         },
         body: JSON.stringify({
-          messages: [{ role: 'user', content }],
+          messages: [
+            ...previous.slice(-4).flatMap(turn => [
+              { role: 'user', content: turn.question },
+              { role: 'assistant', content: turn.answer.slice(0, 2_000) },
+            ]),
+            { role: 'user', content },
+          ],
           selectedAccountId,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
@@ -92,6 +130,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
         error?: string;
         code?: string;
       };
+      if (controller.signal.aborted) return;
       if (response.status === 401 && body.code === 'AI_AUTHENTICATION_REQUIRED') {
         sessionStorage.setItem(DRAFT_KEY, content);
         router.push(`/login?returnTo=${encodeURIComponent(pathname || '/calendar')}`);
@@ -111,10 +150,11 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
         });
       }
     } catch (caught) {
+      if (controller.signal.aborted) return;
       setError(caught instanceof Error ? caught.message : 'The journal assistant is unavailable.');
       setStatus('error');
     }
-  }, [isPending, status, signedIn, router, pathname, aiContext, selectedAccountId]);
+  }, [isPending, status, signedIn, router, pathname, aiContext, selectedAccountId, answer, history, question]);
 
   // After a sign-in redirect, answer the question that was saved before leaving.
   useEffect(() => {
@@ -127,7 +167,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
   }, [signedIn, ask]);
 
   return (
-    <JournalAIContext.Provider value={{ status, question, answer, error, dropdownOpen, setDropdownOpen, ask, dismiss }}>
+    <JournalAIContext.Provider value={{ status, question, answer, error, dropdownOpen, setDropdownOpen, ask, dismiss, history, followUp: (content) => void ask(content, true) }}>
       {children}
     </JournalAIContext.Provider>
   );

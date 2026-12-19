@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { connectionView, getFlexConnection } from '@/lib/ibkr-flex/repository';
+import { syncConfirmations } from '@/lib/ibkr-flex/confirmations';
 import { syncIbkrFlexConnection } from '@/lib/ibkr-flex/sync';
 import type { IbkrFlexSyncStreamEvent } from '@/lib/ibkr-flex/types';
 
@@ -41,6 +42,16 @@ export async function POST(request: NextRequest) {
         const sync = await syncIbkrFlexConnection(userId, new Date(), (progress) => {
           send({ type: 'progress', progress });
         });
+        if (connection.confirmationQueryId && sync.status === 'success') {
+          send({ type: 'progress', progress: { stage: 'requesting', message: 'Checking intraday fills…' } });
+          try {
+            const imported = await syncConfirmations(userId, new Date(), true);
+            sync.importedCount += imported ?? 0;
+          } catch {
+            send({ type: 'result', error: 'Activity synced, but intraday confirmations failed. Try again in a minute.' });
+            return;
+          }
+        }
         const updated = await getFlexConnection(userId);
         send({ type: 'result', connection: connectionView(updated), sync });
       } catch (error) {

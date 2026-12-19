@@ -2,7 +2,7 @@
  * Increment when the scalar shape or aggregation semantics of persisted day
  * summaries change. A mismatch forces a clean rebuild from executions.
  */
-export const DAY_SUMMARY_SCHEMA_VERSION = 1;
+export const DAY_SUMMARY_SCHEMA_VERSION = 2;
 
 type SummaryMetaWriter = {
   delete(accountId: string): Promise<void>;
