@@ -288,6 +288,7 @@ Rules:
 - netPnL is realized P&L after commissions. A total of losses means filter netPnL < 0 and sum netPnL; overall net P&L means do not apply that loss filter.
 - For a requested date/day, normally group by tradingDay. Example composition for “exact date I lost the most”: dimensions=[tradingDay], metric=sum(netPnL) aliased totalNetPnL, order totalNetPnL ascending, limit 1.
 - Never add unlike currencies. The tool automatically splits currency-sensitive results; preserve that separation in the answer.
+- When mentioning a specific trade, include [View trade](href) using its exact evidence href. Never invent a link.
 - Cite the account scope and relevant date range briefly. Prefer a direct answer first, then one or two useful supporting details.
 - The tool result is authoritative even if it conflicts with earlier assistant messages.`,
       prompt: conversationPrompt(messages),

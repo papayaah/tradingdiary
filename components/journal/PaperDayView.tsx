@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -43,7 +43,7 @@ function fmtTime(time: string): string {
   return `${hour12}:${(m ?? '00').padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
-export default function PaperDayView({ dateParam }: { dateParam: string }) {
+export default function PaperDayView({ dateParam, targetSymbol }: { dateParam: string; targetSymbol?: string | null }) {
   const router = useRouter();
   const { accounts, selectedAccountId } = useAccount();
   const currency = accounts.find((a) => a.accountId === selectedAccountId)?.currency ?? 'USD';
@@ -52,7 +52,19 @@ export default function PaperDayView({ dateParam }: { dateParam: string }) {
   const [summary, setSummary] = useState<DailySummary | null | undefined>(undefined);
   const [dailyNote, setDailyNote] = useState('');
   const [noteMap, setNoteMap] = useState<Record<string, string>>({});
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>();
+  const targetRow = useRef<HTMLButtonElement>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (scrolled.current || !targetRow.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!targetRow.current) return;
+      targetRow.current.focus({ preventScroll: true });
+      targetRow.current.scrollIntoView({ block: 'start' });
+      scrolled.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [summary, targetSymbol]);
   const [tab, setTab] = useState<'trades' | 'notes'>('trades');
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -183,15 +195,20 @@ export default function PaperDayView({ dateParam }: { dateParam: string }) {
           <div className="mt-2">
             {loading && <div className="py-12 text-center text-ink-soft">Loading…</div>}
             {!loading && !day && <div className="py-12 text-center text-ink-soft">No trades recorded on this day.</div>}
+            {day && targetSymbol && !day.trades.some(t => t.symbol === targetSymbol) && (
+              <p role="status" className="py-3 text-muted">No {targetSymbol} trades found on this day.</p>
+            )}
             {day && day.trades.map((trade) => {
               const key = trade.groupKey ?? `${trade.date}:${trade.symbol}:${selectedAccountId ?? ''}`;
-              const open = expandedKey === key;
+              const targeted = trade.symbol === targetSymbol;
+              const open = expandedKey === undefined ? targeted : expandedKey === key;
               return (
                 <div key={key} className="border-b-2 border-dashed border-line-soft">
                   <button
                     type="button"
+                    ref={targeted ? targetRow : undefined}
                     onClick={() => setExpandedKey(open ? null : key)}
-                    className="flex w-full items-start gap-3 py-3 text-left"
+                    className="flex w-full scroll-mt-24 items-start gap-3 py-3 text-left"
                     aria-expanded={open}
                   >
                     <ChevronRight size={16} className={`mt-0.5 shrink-0 text-ink-soft transition-transform ${open ? 'rotate-90 text-ink' : ''}`} />

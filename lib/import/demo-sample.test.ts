@@ -43,13 +43,11 @@ describe('demo sample flat-to-flat day', () => {
     expect(aapl[4].nativeGrossPnL).toBeCloseTo(200); // reversal short leg
   });
 
-  it('captures the reversal round trip that legacy day+symbol aggregation drops', () => {
+  it('includes both reversal legs in the day and trade views', () => {
     const flat = aggregateTradeGroupsByDay(parsed.transactions).find((d) => d.date === '20260814')!;
-    const legacy = aggregateByDay(parsed.transactions).find((d) => d.date === '20260814')!;
-    // Legacy FIFO cannot open a short from a sell-through, so it loses the short
-    // leg of the reversal; flat-to-flat records both legs, so its day P&L is
-    // higher by that recovered round trip.
-    expect(flat.netPnL).toBeGreaterThan(legacy.netPnL);
+    const daily = aggregateByDay(parsed.transactions).find((d) => d.date === '20260814')!;
+    expect(flat.netPnL).toBeCloseTo(738);
+    expect(daily.netPnL).toBeCloseTo(flat.netPnL);
   });
 
   it('reconciles with legacy aggregation on a simple (no-reversal) day', () => {

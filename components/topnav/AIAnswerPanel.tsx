@@ -15,7 +15,7 @@ import AnswerContent from './AnswerContent';
  * (above the mobile tab bar) on phones.
  */
 export default function AIAnswerPanel() {
-  const { status, history, dropdownOpen, setDropdownOpen, dismiss } = useJournalAI();
+  const { minimized, setMinimized, status, history, dropdownOpen, setDropdownOpen, dismiss } = useJournalAI();
   // Surface once the result (or error) is ready and the search has closed.
   const ready = (status === 'answer' || status === 'error' || (status === 'loading' && history.length > 0)) && !dropdownOpen;
   // Still working after the user moved on — show a lightweight indicator so the
@@ -30,6 +30,13 @@ export default function AIAnswerPanel() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [ready, dismiss]);
+
+  if (ready && minimized) {
+    return <button type="button" onClick={() => setMinimized(false)}
+      className="fixed bottom-20 right-4 z-[60] rounded-full border border-card-border bg-card-bg px-4 py-2 text-sm text-foreground shadow-md sm:bottom-4">
+      Back to AI answer
+    </button>;
+  }
 
   if (pending) {
     return (

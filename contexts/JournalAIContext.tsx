@@ -19,6 +19,8 @@ interface JournalAIState {
   error: string;
   // True while the search dropdown is open and showing the answer inline. The
   // floating panel only appears once this goes false (the user navigated away).
+  minimized: boolean;
+  setMinimized: (value: boolean) => void;
   dropdownOpen: boolean;
   setDropdownOpen: (open: boolean) => void;
   ask: (question: string) => void;
@@ -51,6 +53,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<JournalAssistantResponse | null>(null);
   const [error, setError] = useState('');
+  const [minimized, setMinimized] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const request = useRef<AbortController | null>(null);
@@ -60,6 +63,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
   const signedIn = Boolean(session?.user);
 
   const resetThread = useCallback(() => {
+    setMinimized(false);
     setHistory([]);
     setStatus('idle');
     setAnswer(null);
@@ -95,6 +99,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
     setQuestion(content);
     setAnswer(null);
     setError('');
+    setMinimized(false);
     setStatus('loading');
 
     const controller = new AbortController();
@@ -167,7 +172,7 @@ export function JournalAIProvider({ children }: { children: ReactNode }) {
   }, [signedIn, ask]);
 
   return (
-    <JournalAIContext.Provider value={{ status, question, answer, error, dropdownOpen, setDropdownOpen, ask, dismiss, history, followUp: (content) => void ask(content, true) }}>
+    <JournalAIContext.Provider value={{ minimized, setMinimized, status, question, answer, error, dropdownOpen, setDropdownOpen, ask, dismiss, history, followUp: (content) => void ask(content, true) }}>
       {children}
     </JournalAIContext.Provider>
   );

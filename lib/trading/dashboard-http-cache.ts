@@ -1,3 +1,4 @@
+import { DAY_SUMMARY_SCHEMA_VERSION } from '../db/day-summary-state';
 import { createHash } from 'node:crypto';
 
 const DASHBOARD_BROWSER_MAX_AGE_SECONDS = 60;
@@ -9,7 +10,7 @@ export function dashboardEtag(
   revision: number,
 ): string {
   const digest = createHash('sha256')
-    .update(`${userId}\u001f${scope}\u001f${revision}`)
+    .update(`${DAY_SUMMARY_SCHEMA_VERSION}\u001f${userId}\u001f${scope}\u001f${revision}`)
     .digest('base64url')
     .slice(0, 20);
   return `W/"dashboard-${digest}"`;

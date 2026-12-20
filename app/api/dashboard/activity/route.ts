@@ -21,6 +21,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid dashboard activity request.' }, { status: 400 });
     }
 
+    const symbol = request.nextUrl.searchParams.get('symbol')?.trim();
+    if (symbol) {
+      const transactions = await getServerDashboardActivity(session.user.id, accountId, { symbol });
+      if (!transactions) return NextResponse.json({ error: 'Account unavailable' }, { status: 404 });
+      return NextResponse.json({ transactions, owner: session.user.id }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+
     const revision = await getDashboardRevision(session.user.id);
     const etag = dashboardEtag(session.user.id, `${accountId}:activity:${tradingDay}`, revision);
     const cacheHeaders = dashboardCacheHeaders(etag);

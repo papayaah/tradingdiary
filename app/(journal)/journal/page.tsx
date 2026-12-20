@@ -12,6 +12,7 @@ import PaperJournalList from '@/components/journal/PaperJournalList';
 import { useAccount } from '@/contexts/AccountContext';
 import { ManualTradePanel } from '@/components/trades/manual-entry/ManualTradePanel';
 import { loadDemoSampleData } from '@/lib/import/sample-loader';
+import { journalHref } from '@/lib/journal/trade-link';
 import { toast } from 'sonner';
 
 export default function JournalPage() {
@@ -36,7 +37,7 @@ export default function JournalPage() {
     if (!raw) return;
     const key = raw.replace(/-/g, '');
     if (/^\d{8}$/.test(key)) {
-      router.replace(`/journal/${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`);
+      router.replace(journalHref(key, searchParams.get('account'), searchParams.get('symbol')));
     }
   }, [searchParams, router]);
 

@@ -416,6 +416,7 @@ export const execution = pgTable("execution", {
     accountId: uuid("account_id").notNull().references(() => tradingAccount.id, { onDelete: 'cascade' }),
     idempotencyKey: text("idempotency_key").notNull(),
     preliminary: boolean("preliminary").notNull().default(false),
+    brokerOrderId: text("broker_order_id"),
     sourceTradeId: text("source_trade_id").notNull(),
     symbol: text("symbol").notNull(),
     companyName: text("company_name").notNull().default(''),

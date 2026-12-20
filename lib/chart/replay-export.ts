@@ -2,6 +2,7 @@ import type { TransactionRecord } from '@/lib/db/schema';
 import type { CandleData } from './patterns';
 import { BROKER_SOURCE_TIMEZONE, etWallClockToEpochSeconds } from './execution-time';
 import { compareExecutionOrder } from '@/lib/trading/execution-order';
+import { INTERVAL_SECONDS } from './multi-day';
 
 export interface ReplayChartSnapshot {
   symbol: string;
@@ -12,7 +13,7 @@ export interface ReplayChartSnapshot {
 
 /** Export only observed bars; never synthesize prices or missing volume. */
 export function buildReplayExport(snapshot: ReplayChartSnapshot, transactions: TransactionRecord[]) {
-  const seconds = ({ '1m': 60, '5m': 300, '10m': 600, '15m': 900, '1h': 3600 } as Record<string, number>)[snapshot.interval];
+  const seconds = INTERVAL_SECONDS[snapshot.interval];
   if (!seconds || !transactions.length || !snapshot.candles.length) throw new Error('Load the trade chart before copying replay data.');
   const candles = [...snapshot.candles].sort((a, b) => a.time - b.time);
   const executions = [...transactions].sort((a, b) => compareExecutionOrder(a, b, a.tradeId, b.tradeId)).map(t => {

@@ -44,6 +44,7 @@ export function mapExecutionRow(
     companyName: row.companyName,
     exchanges: row.exchanges,
     side: row.side as TransactionRecord['side'],
+    brokerOrderId: row.brokerOrderId ?? undefined,
     orderType: row.orderType,
     date: row.date,
     time: row.time,
@@ -325,11 +326,11 @@ export async function getServerJournalSummaries(
   return compactSummaries(aggregateByDay(transactions));
 }
 
-/** Fetch only the raw fills required by the supplemental replay widget. */
+/** Daily replay or complete instrument history for a journal campaign. */
 export async function getServerDashboardActivity(
   userId: string,
   clientAccountId: string,
-  tradingDay: string,
+  scope: string | { symbol: string },
 ): Promise<TransactionRecord[] | null> {
   const [account] = await db
     .select({ id: tradingAccount.id, clientAccountId: tradingAccount.clientAccountId })
@@ -352,7 +353,7 @@ export async function getServerDashboardActivity(
       eq(execution.userId, userId),
       eq(execution.accountId, account.id),
       isNull(execution.deletedAt),
-      eq(fillDay, tradingDay),
+      typeof scope === 'string' ? eq(fillDay, scope) : eq(execution.symbol, scope.symbol),
     ));
 
   return rows.map((row) => mapExecutionRow(row, account.clientAccountId));

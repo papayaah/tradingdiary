@@ -15,6 +15,7 @@ export interface NormalizedTransaction {
                             // stay the true execution timestamp for ordering.
     accountId?: string;     // broker account identifier, used by server-side connectors
     ibkrTradeId?: string;
+    brokerOrderId?: string;
     orderId?: string;       // becomes tradeId, auto-generated if missing
     assetClass?: string;    // e.g. STK or FUT
     multiplier?: number;    // futures/option contract multiplier

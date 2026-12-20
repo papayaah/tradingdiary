@@ -55,6 +55,7 @@ function rowToTransaction(
     companyName: row.companyName,
     exchanges: row.exchanges,
     side: row.side as TransactionRecord['side'],
+    brokerOrderId: row.brokerOrderId ?? undefined,
     orderType: row.orderType,
     date: row.date,
     time: row.time,
@@ -184,6 +185,7 @@ export async function pushJournal(
           accountId: accountUuid,
           idempotencyKey: key,
           sourceTradeId: t.tradeId,
+          brokerOrderId: t.brokerOrderId,
           preliminary: flexSource === 'confirmation',
           symbol: t.symbol,
           companyName: t.companyName ?? '',
@@ -219,6 +221,7 @@ export async function pushJournal(
             ...(flexSource === 'activity' ? { side: t.side } : {}),
             companyName: t.companyName ?? '',
             exchanges: t.exchanges ?? '',
+            brokerOrderId: t.brokerOrderId,
             orderType: t.orderType ?? '',
             date: t.date,
             time: t.time,
@@ -250,6 +253,7 @@ export async function pushJournal(
                 or ${execution.side} is distinct from ${t.side}
                 or ${execution.date} is distinct from ${t.date}
                 or ${execution.time} is distinct from ${t.time})` : sql`false`}
+            or ${t.brokerOrderId ? sql`${execution.brokerOrderId} is distinct from ${t.brokerOrderId}` : sql`false`}
             or ${execution.commission} is distinct from ${t.commission ?? 0}
             or ${execution.tradeDate} is distinct from ${t.tradeDate ?? null}
             or ${execution.totalValue} is distinct from ${t.totalValue}

@@ -1,6 +1,6 @@
 import type { TransactionRecord } from '../db/schema';
-import { tradingDayFor } from './trading-day';
-import { compareExecutionOrder } from './execution-order';
+import { tradingDayKey } from './trading-day';
+import { compareExecutionOrder, orderSameTimeFills, timeToSeconds } from './execution-order';
 import { fxRate, contractFactor, hasReportedRealized } from './pnl';
 
 /**
@@ -10,9 +10,7 @@ import { fxRate, contractFactor, hasReportedRealized } from './pnl';
  * to flat. Scaling in and out happens *inside* one trade; only crossing zero
  * starts a new trade. See docs/specs/flat-to-flat-trade-identity.md.
  *
- * This replaces the date+symbol grouping in aggregator.ts (which merged distinct
- * round trips into one row). The FIFO matching, commission allocation, and FX
- * handling mirror aggregator.ts so day/symbol totals reconcile exactly.
+ * The journal, campaign audit and replay consume the same per-leg ledger.
  */
 
 /** One execution's contribution to a trade group. A reversal fill contributes a
@@ -23,6 +21,14 @@ export interface TradeLeg {
   transaction: TransactionRecord;
   quantity: number;
   role: 'open' | 'close';
+  position: number;
+  average: number;
+  nativeNet: number;
+  accountNet: number;
+  nativeFees: number;
+  accountFees: number;
+  pendingFees: number;
+  unrealized: number;
 }
 
 export interface TradeGroup {
@@ -60,22 +66,14 @@ export interface TradeGroup {
   nativeTotalCommissions: number;
   nativeNetPnL: number;
   isOpen: boolean;
+  /** Broker supplied a close without enough imported opening quantity. */
+  missingEntry: boolean;
   /** Signed remaining position (0 when closed). */
   netQuantity: number;
   /** Native average cost of the remaining open lots (for unrealized P&L). */
   openAvgCost: number;
   fxRateToAccount?: number;
   fxRateDate?: string;
-}
-
-function timeToMinutes(time: string): number {
-  if (!time) return 0;
-  const parts = time.split(':').map(Number);
-  const h = parts[0] || 0;
-  const m = parts[1] || 0;
-  const s = parts[2] || 0;
-  if (isNaN(h) || isNaN(m) || isNaN(s)) return 0;
-  return h * 3600 + m * 60 + s;
 }
 
 /** A FIFO lot open within a single trade group. Carries the account-currency
@@ -101,20 +99,9 @@ interface GroupBuilder {
   openedTime: string;
   tradingDay: string;
   openLots: FIFOLot[];
-  // Self-derived gross (fallback when the broker didn't report realized P&L).
-  realizedGross: number;
-  realizedCommission: number;
-  realizedGrossAccount: number;
-  realizedCommissionAccount: number;
-  // Broker-reported realized P&L (IBKR fifoPnlRealized), already net of
-  // commissions. Preferred over the derived gross when it covers every close.
-  reportedNetNative: number;
-  reportedNetAccount: number;
-  closeChunks: number;
-  closeChunksWithReported: number;
-  openQtyTotal: number;   // sum of opening leg quantities (for entry avg)
-  openCostTotal: number;  // sum of opening qty*price (for entry avg)
-  closeQtyTotal: number;  // sum of closing leg quantities (for exit avg)
+  openQtyTotal: number; // sum of opening leg quantities (for entry avg)
+  openCostTotal: number; // sum of opening qty*price (for entry avg)
+  closeQtyTotal: number; // sum of closing leg quantities (for exit avg)
   closeCostTotal: number; // sum of closing qty*price (for exit avg)
   maxPosition: number;
   seq: number;
@@ -129,9 +116,7 @@ interface GroupBuilder {
  * the crossing: the portion that reaches flat closes the current group, the
  * remainder opens a new group on the opposite side.
  */
-export function splitIntoTradeGroups(
-  transactions: TransactionRecord[],
-): TradeGroup[] {
+export function splitIntoTradeGroups(transactions: TransactionRecord[]): TradeGroup[] {
   // Group by account+symbol — a round trip is a position in one instrument in
   // one account.
   const byKey = new Map<string, TransactionRecord[]>();
@@ -144,23 +129,25 @@ export function splitIntoTradeGroups(
 
   const groups: TradeGroup[] = [];
 
-  for (const [, entries] of byKey) {
+  for (const [, bucket] of byKey) {
     // Deterministic total order: same-second fills tie-break on the broker
     // transaction id (tradeId) so the position walk — and therefore each group's
-    // side — never depends on array/query order.
-    entries.sort((a, b) => compareExecutionOrder(a, b, a.tradeId, b.tradeId));
+    // side — never depends on array/query order. Hashed file-import ids carry
+    // no fill order, so same-second ties then follow the open/close tags.
+    const entries = orderSameTimeFills(
+      bucket.sort((a, b) => compareExecutionOrder(a, b, a.tradeId, b.tradeId)),
+    );
 
     let runningPosition = 0;
     let builder: GroupBuilder | null = null;
     let seqForKey = 0;
 
-    const startGroup = (t: TransactionRecord, opening: boolean): GroupBuilder => ({
+    const startGroup = (t: TransactionRecord): GroupBuilder => ({
       accountId: t.accountId,
       symbol: t.symbol,
       companyName: t.companyName,
       currency: t.currency || 'USD',
-      // The side is set from the first opening chunk below.
-      side: opening ? 'LONG' : 'LONG',
+      side: t.side.startsWith('BUY') ? 'LONG' : 'SHORT',
       legs: [],
       openedDate: t.date,
       openedTime: t.time,
@@ -171,16 +158,8 @@ export function splitIntoTradeGroups(
       // would otherwise bucket onto the raw Sunday date, producing weekend cells
       // and disagreeing with both the journal's day totals and IBKR's own reports.
       // Fall back to the exchange session roll only when no TradeDate is available.
-      tradingDay: t.tradeDate || tradingDayFor(t.date, t.time, t.symbol),
+      tradingDay: tradingDayKey(t),
       openLots: [],
-      realizedGross: 0,
-      realizedCommission: 0,
-      realizedGrossAccount: 0,
-      realizedCommissionAccount: 0,
-      reportedNetNative: 0,
-      reportedNetAccount: 0,
-      closeChunks: 0,
-      closeChunksWithReported: 0,
       openQtyTotal: 0,
       openCostTotal: 0,
       closeQtyTotal: 0,
@@ -189,13 +168,47 @@ export function splitIntoTradeGroups(
       seq: seqForKey++,
     });
 
-    for (const t of entries) {
+    for (const [index, t] of entries.entries()) {
       const isBuy = t.side.startsWith('BUY');
       const dir = isBuy ? 1 : -1;
       const fullQty = Math.abs(t.quantity);
       if (fullQty <= 0) continue;
 
+      // Broker-tagged opens/closes describe which side is held. A stale
+      // opposite lot must not absorb a new opening or an unmatched close.
+      const reported = hasReportedRealized(t);
+      const opening = t.side.endsWith('OPEN');
+      const opposite = runningPosition * dir < 0;
+      const conflictingSide = opening ? opposite : !opposite;
+      const prior = builder?.legs.at(-1)?.transaction;
+      const newSession = prior && tradingDayKey(prior) !== tradingDayKey(t);
+      if (builder && conflictingSide && (reported || (opening && newSession))) {
+        groups.push(finalizeGroup(builder, null, true));
+        builder = null;
+        runningPosition = 0;
+      }
       const rate = fxRate(t);
+      if (!opening && !builder && reported) {
+        const unmatched = startGroup(t);
+        unmatched.side = isBuy ? 'SHORT' : 'LONG';
+        unmatched.legs.push({
+          transaction: t,
+          quantity: fullQty,
+          role: 'close',
+          position: 0,
+          average: 0,
+          nativeNet: t.realizedPnL!,
+          accountNet: t.realizedPnL! * rate,
+          nativeFees: t.commission,
+          accountFees: t.commission * rate,
+          pendingFees: 0,
+          unrealized: 0,
+        });
+        unmatched.closeQtyTotal = fullQty;
+        unmatched.closeCostTotal = fullQty * t.price;
+        groups.push(finalizeGroup(unmatched, t, false));
+        continue;
+      }
       const price = Math.abs(t.price);
       const multiplier = contractFactor(t);
       let remaining = fullQty;
@@ -203,22 +216,24 @@ export function splitIntoTradeGroups(
       while (remaining > 1e-9) {
         // Start a fresh group whenever we are flat.
         if (builder === null) {
-          builder = startGroup(t, true);
-          builder.side = isBuy ? 'LONG' : 'SHORT';
+          builder = startGroup(t);
         }
 
         const reducing = runningPosition !== 0 && Math.sign(dir) !== Math.sign(runningPosition);
         // How much of this fill applies before the position changes regime
         // (reaches flat). A non-crossing chunk consumes the whole remainder.
-        const chunkQty = reducing
-          ? Math.min(remaining, Math.abs(runningPosition))
-          : remaining;
+        const chunkQty = reducing ? Math.min(remaining, Math.abs(runningPosition)) : remaining;
 
         // Commission for this chunk, proportional to its share of the fill.
         const chunkFraction = chunkQty / fullQty;
         const chunkCommission = t.commission * chunkFraction;
 
+        let gross = 0,
+          nativeFees = 0,
+          accountFees = 0;
         if (reducing) {
+          nativeFees = chunkCommission;
+          accountFees = chunkCommission * rate;
           // Closing leg — match against the group's open lots FIFO.
           let toMatch = chunkQty;
           const isLong = builder.side === 'LONG';
@@ -228,32 +243,19 @@ export function splitIntoTradeGroups(
             const matchedGross = isLong
               ? (price - lot.entryPrice) * matched * lot.multiplier
               : (lot.entryPrice - price) * matched * lot.multiplier;
-            builder.realizedGross += matchedGross;
-            builder.realizedGrossAccount += matchedGross * rate;
+            gross += matchedGross;
 
             const lotFraction = matched / lot.qty;
-            builder.realizedCommission += lot.commission * lotFraction;
-            builder.realizedCommissionAccount += lot.commissionAccount * lotFraction;
+            nativeFees += lot.commission * lotFraction;
+            accountFees += lot.commissionAccount * lotFraction;
             lot.commission -= lot.commission * lotFraction;
             lot.commissionAccount -= lot.commissionAccount * lotFraction;
             lot.qty -= matched;
             toMatch -= matched;
             if (lot.qty < 1e-9) builder.openLots.shift();
           }
-          builder.realizedCommission += chunkCommission;
-          builder.realizedCommissionAccount += chunkCommission * rate;
-          // Broker realized P&L is reported per fill; attribute this group's
-          // share of it (a reversal fill is split across two groups).
-          builder.closeChunks += 1;
-          if (hasReportedRealized(t)) {
-            const chunkRealized = (t.realizedPnL ?? 0) * chunkFraction;
-            builder.reportedNetNative += chunkRealized;
-            builder.reportedNetAccount += chunkRealized * rate;
-            builder.closeChunksWithReported += 1;
-          }
           builder.closeQtyTotal += chunkQty;
           builder.closeCostTotal += chunkQty * price;
-          builder.legs.push({ transaction: t, quantity: chunkQty, role: 'close' });
         } else {
           // Opening leg (scale-in or initial entry) — push a lot.
           builder.openLots.push({
@@ -265,12 +267,47 @@ export function splitIntoTradeGroups(
           });
           builder.openQtyTotal += chunkQty;
           builder.openCostTotal += chunkQty * price;
-          builder.legs.push({ transaction: t, quantity: chunkQty, role: 'open' });
         }
 
         runningPosition += dir * chunkQty;
+        if (Math.abs(runningPosition) < 1e-9) runningPosition = 0;
+        // A broker close can arrive without its opening fill in the import
+        // window. Attribute its net exactly once, even across a reversal.
+
+        const brokerNet = reducing ? (t.realizedPnL ?? 0) : 0;
+        const openCost = builder.openLots.reduce((v, lot) => v + lot.qty * lot.entryPrice, 0);
+        builder.legs.push({
+          transaction: t,
+          quantity: chunkQty,
+          role: reducing ? 'close' : 'open',
+          position: runningPosition,
+          average: runningPosition ? openCost / Math.abs(runningPosition) : 0,
+          // The broker reports realized net on the closing portion only.
+          nativeNet: reported ? brokerNet : gross + nativeFees,
+          accountNet: reported ? brokerNet * rate : gross * rate + accountFees,
+          nativeFees,
+          accountFees,
+          pendingFees: builder.openLots.reduce((v, lot) => v + lot.commission, 0),
+          unrealized: builder.openLots.reduce(
+            (v, lot) => v + Math.sign(runningPosition) * (price - lot.entryPrice) * lot.qty * lot.multiplier,
+            0,
+          ),
+        });
         builder.maxPosition = Math.max(builder.maxPosition, Math.abs(runningPosition));
         remaining -= chunkQty;
+        // A reported close with missing opening lots is still a single
+        // close. Retain its entire broker quantity and fees in the audit.
+        const next = entries[index + 1];
+        const confirmedReversal = next && next.side === (isBuy ? 'SELLTOCLOSE' : 'BUYTOCLOSE');
+        if (remaining > 1e-9 && reported && !opening && !confirmedReversal) {
+          const leg = builder.legs[builder.legs.length - 1];
+          leg.quantity += remaining;
+          leg.nativeFees += t.commission - chunkCommission;
+          leg.accountFees += (t.commission - chunkCommission) * rate;
+          builder.closeQtyTotal += remaining;
+          builder.closeCostTotal += remaining * price;
+          remaining = 0;
+        }
 
         // Returned to flat → finalize this group; any remainder opens a new one.
         if (Math.abs(runningPosition) < 1e-9) {
@@ -291,31 +328,15 @@ export function splitIntoTradeGroups(
   groups.sort((a, b) => {
     const dateCmp = a.openedDate.localeCompare(b.openedDate);
     if (dateCmp !== 0) return dateCmp;
-    return timeToMinutes(a.openedTime) - timeToMinutes(b.openedTime);
+    return timeToSeconds(a.openedTime) - timeToSeconds(b.openedTime);
   });
 
   return groups;
 }
 
-function finalizeGroup(
-  b: GroupBuilder,
-  closingTx: TransactionRecord | null,
-  isOpen: boolean,
-): TradeGroup {
-  // Prefer IBKR's own realized P&L (already net of commissions, multiplier
-  // included) whenever it covers every close in this group; fall back to the
-  // self-derived FIFO gross only when the broker didn't report it. Gross is then
-  // derived from net so commissions reconcile either way (net = gross + comm,
-  // comm is negative).
-  const useReported = b.closeChunks > 0 && b.closeChunksWithReported === b.closeChunks;
-  const nativeNetPnL = useReported ? b.reportedNetNative : b.realizedGross + b.realizedCommission;
-  const netPnL = useReported ? b.reportedNetAccount : b.realizedGrossAccount + b.realizedCommissionAccount;
-  const nativeGrossPnL = nativeNetPnL - b.realizedCommission;
-  const grossPnL = netPnL - b.realizedCommissionAccount;
-
-  const openRemaining = b.openLots.reduce((s, l) => s + l.qty, 0);
-  const openCost = b.openLots.reduce((s, l) => s + l.qty * l.entryPrice, 0);
-  const netQuantity = isOpen ? (b.side === 'LONG' ? openRemaining : -openRemaining) : 0;
+function finalizeGroup(b: GroupBuilder, closingTx: TransactionRecord | null, isOpen: boolean): TradeGroup {
+  const totals = sumLegs(b.legs);
+  const last = b.legs[b.legs.length - 1];
 
   // Representative FX for display — the last leg carrying a provider rate.
   const rep = [...b.legs]
@@ -344,16 +365,33 @@ function finalizeGroup(
     maxPosition: b.maxPosition,
     volume,
     executions: b.legs.length,
-    grossPnL,
-    totalCommissions: b.realizedCommissionAccount,
-    netPnL,
-    nativeGrossPnL,
-    nativeTotalCommissions: b.realizedCommission,
-    nativeNetPnL,
+    ...totals,
     isOpen,
-    netQuantity,
-    openAvgCost: openRemaining > 1e-9 ? openCost / openRemaining : 0,
+    missingEntry: b.closeQtyTotal > b.openQtyTotal + 1e-9,
+    netQuantity: last.position,
+    openAvgCost: last.average,
     fxRateToAccount: rep?.fxRateToAccount,
     fxRateDate: rep?.fxRateDate,
+  };
+}
+
+export function sumLegs(legs: TradeLeg[]) {
+  let netPnL = 0,
+    nativeNetPnL = 0,
+    totalCommissions = 0,
+    nativeTotalCommissions = 0;
+  for (const leg of legs) {
+    netPnL += leg.accountNet;
+    nativeNetPnL += leg.nativeNet;
+    totalCommissions += leg.accountFees;
+    nativeTotalCommissions += leg.nativeFees;
+  }
+  return {
+    netPnL,
+    nativeNetPnL,
+    totalCommissions,
+    nativeTotalCommissions,
+    grossPnL: netPnL - totalCommissions,
+    nativeGrossPnL: nativeNetPnL - nativeTotalCommissions,
   };
 }

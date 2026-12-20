@@ -1,17 +1,29 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { journalHref, parseJournalHref } from '@/lib/journal/trade-link';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { useJournalAI } from '@/contexts/JournalAIContext';
 
+const linkClass = 'font-medium text-foreground underline decoration-accent underline-offset-4 hover:text-accent';
+
 function renderInline(text: string, keyBase: string): ReactNode[] {
-  // Split on ** … ** for bold; odd segments are emphasized.
-  return text.split(/\*\*/).map((part, i) =>
-    i % 2 === 1 ? <strong key={`${keyBase}-b${i}`}>{part}</strong> : <span key={`${keyBase}-t${i}`}>{part}</span>,
-  );
+  return text.split(/(\[[^\]\n]+\]\([^)\n]+\)|\*\*)/g).reduce<{bold: boolean; nodes: ReactNode[]}>((state, part, i) => {
+    if (part === '**') {
+      state.bold = !state.bold;
+      return state;
+    }
+    const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    const href = match && parseJournalHref(match[2]);
+    const content = href && match
+      ? <Link prefetch={false} className={linkClass} href={href}>{match[1]}</Link>
+      : match?.[1] ?? part;
+    state.nodes.push(state.bold ? <strong key={keyBase+i}>{content}</strong> : <span key={keyBase+i}>{content}</span>);
+    return state;
+  }, { bold: false, nodes: [] }).nodes;
 }
 
-/** Minimal markdown: paragraphs, `*`/`-` bullet lists, and **bold** inline. */
 function SimpleMarkdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let list: string[] = [];
@@ -54,8 +66,8 @@ function SimpleMarkdown({ text }: { text: string }) {
 
 /** The AI answer body (loading / answer / error), shared by the dropdown and the
  * floating panel so they render identically. */
-export default function AnswerContent() {
-  const { status, question, answer, error, history, followUp } = useJournalAI();
+export default function AnswerContent({ onNavigate }: { onNavigate?: () => void }) {
+  const { status, question, answer, error, history, followUp, setMinimized } = useJournalAI();
   const [draft, setDraft] = useState('');
   const latest = useRef<HTMLDivElement>(null);
 
@@ -64,7 +76,12 @@ export default function AnswerContent() {
   }, [history.length, status]);
 
   return (
-    <>
+    <div onClick={event => {
+      if ((event.target as Element).closest('a') && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        setMinimized(true);
+        onNavigate?.();
+      }
+    }}>
       {history.map((turn, index) => (
         <div key={index} className="mb-4 border-b border-card-border pb-3">
           <p className="text-sm text-muted">{turn.question}</p>
@@ -81,6 +98,20 @@ export default function AnswerContent() {
         {status === 'answer' && answer && (
           <>
             <SimpleMarkdown text={answer.answer} />
+            {answer.grounding.evidence.length > 0 && (
+              <details className="my-3 text-sm">
+                <summary className="cursor-pointer text-foreground">Open trades in journal ({answer.grounding.evidence.length})</summary>
+                <ul className="mt-2 space-y-2">
+                  {answer.grounding.evidence.map(item => (
+                    <li key={item.tradeGroupId}>
+                      <Link prefetch={false} className={linkClass} href={journalHref(item.tradingDay, item.accountId, item.symbol)}>
+                        {item.symbol} · {item.tradingDay.replace(/^(....)(..)(..)$/, '$1-$2-$3')} · {item.accountName}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="mt-3 flex items-center gap-1.5 text-xs text-muted">
               <Sparkles size={13} className="text-profit" /> Grounded on your real trades
             </div>
@@ -109,6 +140,6 @@ export default function AnswerContent() {
           </button>
         </form>
       </div>
-    </>
+    </div>
   );
 }

@@ -193,7 +193,7 @@ export default function Omnibox() {
               >
                 <ArrowLeft size={14} /> Back to results
               </button>
-              <AnswerContent />
+              <AnswerContent onNavigate={close} />
             </div>
           ) : (
             <>

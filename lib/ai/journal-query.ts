@@ -1,3 +1,4 @@
+import { journalHref } from '@/lib/journal/trade-link';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@/lib/db/server';
 import { dailyNote, execution, tradeGroup, tradeNote, tradingAccount } from '@/lib/db/server/schema';
@@ -290,7 +291,7 @@ function evidenceFor(rows: JournalTradeRow[]): JournalAssistantEvidence[] {
       side: row.side,
       netPnL: row.netPnL,
       currency: row.currency,
-      href: `/journal?account=${encodeURIComponent(row.accountId)}&date=${row.tradingDay}&symbol=${encodeURIComponent(row.symbol)}`,
+      href: journalHref(row.tradingDay, row.accountId, row.symbol),
     }));
 }
 
@@ -493,13 +494,13 @@ export async function searchJournalNotes(args: {
       kind: 'trade' as const,
       ...note,
       content: note.content.slice(0, 1_200),
-      href: `/journal?account=${encodeURIComponent(note.accountId)}&date=${note.date}&symbol=${encodeURIComponent(note.symbol)}`,
+      href: journalHref(note.date, note.accountId, note.symbol),
     })),
     ...dayNotes.map((note) => ({
       kind: 'day' as const,
       ...note,
       content: note.content.slice(0, 1_200),
-      href: `/journal?account=${encodeURIComponent(note.accountId)}&date=${note.date}`,
+      href: journalHref(note.date, note.accountId),
     })),
   ].filter((note) => noteMatches(note, query, args.selectedAccount.accountId))
     .sort((a, b) => b.date.localeCompare(a.date))

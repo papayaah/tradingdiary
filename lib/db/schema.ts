@@ -36,6 +36,7 @@ export interface AccountRecord {
 }
 
 export interface TransactionRecord {
+  brokerOrderId?: string;
   tradeId: string;
   accountId: string;
   symbol: string;

@@ -10,8 +10,12 @@ const PAD_L = 8;
 const PAD_R = 66;
 const HIGHLIGHT_STROKE = 3.5;
 
-function fmtET(epoch: number): string {
-  return new Date(epoch * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+function fmtET(epoch: number, multiDay: boolean, daily: boolean): string {
+  const d = new Date(epoch * 1000);
+  const timeZone = 'America/New_York';
+  if (daily) return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+  if (multiDay) return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', timeZone });
+  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone });
 }
 
 function isBuy(side: TransactionRecord['side']): boolean {
@@ -20,9 +24,8 @@ function isBuy(side: TransactionRecord['side']): boolean {
 
 interface PaperCandleChartProps {
   candles: OHLCCandle[];
+  /** Fills resolve against their own raw execution date, so a chart can span days. */
   transactions: TransactionRecord[];
-  /** Trading day (YYYYMMDD) the fills' wall-clock times resolve against. */
-  date: string;
   highlightedTransactionId?: string | null;
   onHover?: (transactionId: string | null) => void;
   height?: number;
@@ -36,7 +39,6 @@ interface PaperCandleChartProps {
 export default function PaperCandleChart({
   candles,
   transactions,
-  date,
   highlightedTransactionId = null,
   onHover,
   height = 320,
@@ -67,7 +69,7 @@ export default function PaperCandleChart({
 
     // bucket each fill into its owning candle (last candle whose start <= fill time)
     const fills = transactions.map((t) => {
-      const epoch = etWallClockToEpochSeconds(date, t.time);
+      const epoch = etWallClockToEpochSeconds(t.date, t.time);
       let idx = 0;
       if (epoch != null) {
         for (let i = 0; i < n; i += 1) {
@@ -79,8 +81,11 @@ export default function PaperCandleChart({
     const groups: Record<number, number[]> = {};
     fills.forEach((f, i) => { (groups[f.idx] = groups[f.idx] || []).push(i); });
 
-    return { n, min, max, maxVol, plotW, step, bodyW, yOf, xOf, fills, groups };
-  }, [candles, transactions, date, PRICE_H]);
+    const spanSec = candles[n - 1].time - candles[0].time;
+    const multiDay = spanSec >= 20 * 3600;
+    const daily = n > 1 && candles[1].time - candles[0].time >= 20 * 3600;
+    return { n, min, max, maxVol, plotW, step, bodyW, yOf, xOf, fills, groups, multiDay, daily };
+  }, [candles, transactions, PRICE_H]);
 
   if (!model) {
     return (
@@ -90,7 +95,7 @@ export default function PaperCandleChart({
     );
   }
 
-  const { n, min, max, maxVol, yOf, xOf, bodyW, fills, groups } = model;
+  const { n, min, max, maxVol, yOf, xOf, bodyW, fills, groups, multiDay, daily } = model;
 
   const buys = fills.filter((f) => f.buy);
   const sells = fills.filter((f) => !f.buy);
@@ -173,7 +178,7 @@ export default function PaperCandleChart({
       ))}
       {timeTickIdx.map((i, k) => (
         <text key={`tl${k}`} x={xOf(i)} y={PRICE_H + 34} fontSize={14} textAnchor="middle" fill="var(--ink-soft)" style={{ fontFamily: 'var(--font-hand)' }}>
-          {fmtET(candles[i].time)}
+          {fmtET(candles[i].time, multiDay, daily)}
         </text>
       ))}
     </svg>

@@ -5,13 +5,17 @@ import { Check, Copy, FileSearch } from 'lucide-react';
 import type { TransactionRecord, ImportBatchRecord } from '@/lib/db/schema';
 import { findImportSources } from '@/lib/db/import-batches';
 import { getCurrencySymbol } from '@/lib/currency';
-import { compareExecutionOrder } from '@/lib/trading/execution-order';
+import { tradingDayKey } from '@/lib/trading/trading-day';
+import { splitIntoTradeGroups, type TradeGroup } from '@/lib/trading/trade-groups';
 import { copyTableToClipboard, tableText } from '@/lib/utils/table-clipboard';
 
 import CopyReplayData from './CopyReplayData';
 import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 
 interface ExecutionAuditPanelProps {
+  selectedDay?: string;
+  dayOnly?: boolean;
+  groups?: TradeGroup[];
   collapsible?: boolean;
   replaySnapshot?: ReplayChartSnapshot | null;
   transactions: TransactionRecord[];
@@ -25,54 +29,17 @@ interface AuditRow {
   avgCost: number; // running average cost of the open position (0 when flat)
 }
 
-/**
- * Replay the fills in execution order to derive the accumulated position after
- * each one: net quantity held and the running average cost of the open position.
- * Standard average-cost accounting — adding to a position blends the price;
- * reducing leaves the average untouched; crossing through zero re-bases it.
- */
-function buildAuditRows(transactions: TransactionRecord[]): AuditRow[] {
-  // Same canonical order as the splitter so the audit's running position matches
-  // how the trade's side was derived (same-second fills tie-break on tradeId).
-  const sorted = [...transactions].sort((a, b) =>
-    compareExecutionOrder(a, b, a.tradeId, b.tradeId),
-  );
-
-  let netQty = 0;
-  let avgCost = 0;
-  const rows: AuditRow[] = [];
-
-  for (const t of sorted) {
-    const dir = t.side?.toUpperCase().startsWith('BUY') ? 1 : -1;
-    const signedQty = dir * t.quantity;
-
-    if (netQty === 0 || Math.sign(netQty) === Math.sign(signedQty)) {
-      // Opening or adding to the position: blend the average cost.
-      const combinedAbs = Math.abs(netQty) + Math.abs(signedQty);
-      avgCost = combinedAbs > 0
-        ? (avgCost * Math.abs(netQty) + t.price * Math.abs(signedQty)) / combinedAbs
-        : 0;
-      netQty += signedQty;
-    } else {
-      // Reducing, closing, or reversing the position.
-      const newNet = netQty + signedQty;
-      if (newNet === 0) {
-        netQty = 0;
-        avgCost = 0;
-      } else if (Math.sign(newNet) === Math.sign(netQty)) {
-        // Partial reduction: remaining position keeps its average cost.
-        netQty = newNet;
-      } else {
-        // Reversed through flat: the leftover is a new position at this price.
-        netQty = newNet;
-        avgCost = t.price;
-      }
+// For a reversal the last leg is the position after both sides of the fill.
+function buildAuditRows(transactions: TransactionRecord[], groups: TradeGroup[]): AuditRow[] {
+  const records = new Map(transactions.map(t => [t.tradeId, t]));
+  const rows = new Map<string, AuditRow>();
+  for (const group of groups) {
+    for (const leg of group.legs) {
+      const t = records.get(leg.transaction.tradeId);
+      if (t) rows.set(t.tradeId, { t, runningQty: leg.position, avgCost: leg.average });
     }
-
-    rows.push({ t, runningQty: netQty, avgCost });
   }
-
-  return rows;
+  return [...rows.values()];
 }
 
 /**
@@ -83,6 +50,7 @@ function buildAuditRows(transactions: TransactionRecord[]): AuditRow[] {
  */
 export default function ExecutionAuditPanel({
   transactions,
+  selectedDay, dayOnly, groups,
   collapsible = false,
   replaySnapshot,
   highlightedExecutionId = null,
@@ -112,7 +80,10 @@ export default function ExecutionAuditPanel({
     };
   }, [transactions]);
 
-  const rows = useMemo(() => buildAuditRows(transactions), [transactions]);
+  const rows = useMemo(() => {
+    const audit = buildAuditRows(transactions, groups ?? splitIntoTradeGroups(transactions));
+    return dayOnly ? audit.filter(({ t }) => tradingDayKey(t) === selectedDay) : audit;
+  }, [transactions, groups, dayOnly, selectedDay]);
   const importedWhen = (ms: number) => new Date(ms).toLocaleDateString();
 
   async function copyAudit() {
@@ -159,7 +130,7 @@ export default function ExecutionAuditPanel({
           className="inline-flex shrink-0 items-center gap-1.5 border border-card-border bg-card-bg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
-          {copyState === 'copied' ? `Copied ${rows.length} fills` : copyState === 'copying' ? 'Copying…' : 'Copy executions'}
+          {copyState === 'copied' ? `Copied ${rows.length} fills` : copyState === 'copying' ? 'Copying…' : selectedDay && !dayOnly ? 'Copy all executions' : 'Copy executions'}
         </button>
       </div>
       <p role="status" className={copyState === 'failed' ? 'text-[11px] text-loss' : 'sr-only'}>
@@ -182,10 +153,11 @@ export default function ExecutionAuditPanel({
 
       {replaySnapshot !== undefined && <CopyReplayData snapshot={replaySnapshot} transactions={transactions} />}
 
-      <div hidden={!expanded} className="overflow-x-auto rounded-lg border border-card-border">
+      <div hidden={!expanded} className="max-h-96 overflow-auto rounded-lg border border-card-border">
         <table ref={tableRef} className="w-full min-w-[820px] text-[11px] tabular-nums border-collapse">
-          <thead>
+          <thead className="sticky top-0 bg-card-bg">
             <tr className="border-b border-card-border bg-muted-bg/40 text-muted">
+              <th className="px-3 py-2 text-left font-medium uppercase tracking-wider">Date</th>
               <th className="px-3 py-2 text-left font-medium uppercase tracking-wider">Time</th>
               <th className="px-3 py-2 text-left font-medium uppercase tracking-wider">Side</th>
               <th className="px-3 py-2 text-right font-medium uppercase tracking-wider">Qty</th>
@@ -211,9 +183,10 @@ export default function ExecutionAuditPanel({
                   className={`transition-colors ${
                     highlightedExecutionId === t.tradeId
                       ? 'bg-accent/10 ring-1 ring-inset ring-accent/30'
-                      : 'hover:bg-muted-bg/30'
+                      : selectedDay === tradingDayKey(t) ? 'bg-accent/10' : 'hover:bg-muted-bg/30'
                   }`}
                 >
+                  <td className="px-3 py-2 whitespace-nowrap text-muted">{t.date}</td>
                   <td className="px-3 py-2 whitespace-nowrap text-muted">{t.time}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <span className={`font-medium ${isBuy ? 'text-profit' : 'text-loss'}`}>{t.side}</span>

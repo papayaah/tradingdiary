@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import TradeAmounts from './TradeAmounts';
 import PaperTradeChart from '@/components/chart/PaperTradeChart';
 import CopyReplayData from './CopyReplayData';
-import ExecutionAuditPanel from './ExecutionAuditPanel';
+import CampaignAudit from './CampaignAudit';
 import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
-import { loadTransactionsByIds } from '@/lib/trading/day-summaries-store';
+import { getDB } from '@/lib/db/database';
+import { tradingDayKey } from '@/lib/trading/trading-day';
+import { compareExecutionOrder } from '@/lib/trading/execution-order';
 import { formatCurrency } from '@/lib/currency';
 import type { AggregatedTrade } from '@/lib/trading/aggregator';
 import type { TransactionRecord } from '@/lib/db/schema';
@@ -47,42 +49,54 @@ interface PaperTradeDetailProps {
 export default function PaperTradeDetail({ trade, accountId, currency, note, onSaveNote }: PaperTradeDetailProps) {
   const [loaded, setLoaded] = useState<{
     trade: AggregatedTrade;
-    fills?: TransactionRecord[];
+    accountId: string;
+    history?: TransactionRecord[];
+    owner?: string;
   } | null>(null);
   const [replaySnapshot, setReplaySnapshot] = useState<ReplayChartSnapshot | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [campaign, setCampaign] = useState<{ trade: AggregatedTrade; fills: TransactionRecord[] | null } | null>(null);
+  const onChartFillsChange = useCallback((fills: TransactionRecord[] | null) => setCampaign({ trade, fills }), [trade]);
+  const current = loaded?.trade === trade && loaded.accountId === accountId ? loaded : null;
 
   useEffect(() => {
-    if (trade.transactions?.length) return;
     const controller = new AbortController();
     async function load() {
-      const ids = trade.transactionIds ?? [];
-      const local = await loadTransactionsByIds(ids).catch(() => []);
-      if (controller.signal.aborted) return;
-      if (ids.length && local.length === ids.length && local.length === trade.executions) {
-        setLoaded({ trade, fills: local });
-        return;
+      const params = new URLSearchParams({ accountId, day: trade.date, symbol: trade.symbol });
+      let history: TransactionRecord[];
+      let owner: string | undefined;
+      try {
+        const response = await fetch(`/api/dashboard/activity?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error('History unavailable');
+        const data = await response.json();
+        history = data.transactions;
+        owner = data.owner;
+      } catch {
+        if (controller.signal.aborted) return;
+        const db = await getDB();
+        history = (await db.getAllFromIndex('transactions', 'by-symbol', trade.symbol))
+          .filter(t => t.accountId === accountId);
       }
-      const params = new URLSearchParams({ accountId, day: trade.date });
-      const response = await fetch(`/api/dashboard/activity?${params}`, { signal: controller.signal });
-      if (!response.ok) throw new Error('Execution request failed');
-      const { transactions } = await response.json() as { transactions: TransactionRecord[] };
-      const wanted = new Set(ids);
-      const fills = transactions.filter(fill => wanted.size ? wanted.has(fill.tradeId) : fill.symbol === trade.symbol);
-      if (fills.length !== trade.executions) throw new Error('Execution count mismatch');
-      if (!controller.signal.aborted) setLoaded({ trade, fills });
+      const today = history.filter(t => tradingDayKey(t) === trade.date);
+      const ids = new Set(today.map(t => t.tradeId));
+      if (today.length !== trade.executions || trade.transactionIds?.some(id => !ids.has(id))) {
+        throw new Error('Journal and execution history disagree');
+      }
+      if (!controller.signal.aborted) setLoaded({ trade, accountId, history, owner });
     }
-    void load().catch((error) => {
-      if (!controller.signal.aborted) console.warn('[executions] Load failed', error.message);
-      if (!controller.signal.aborted) setLoaded({ trade });
+    void load().catch(() => {
+      if (!controller.signal.aborted) setLoaded({ trade, accountId });
     });
     return () => controller.abort();
   }, [trade, accountId]);
 
-  const fills = useMemo(() => {
-    const records = trade.transactions?.length ? trade.transactions : loaded?.trade === trade ? loaded.fills : undefined;
-    return [...(records ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  }, [loaded, trade]);
+  const fills = useMemo(() => (current?.history ?? trade.transactions ?? [])
+    .filter(t => tradingDayKey(t) === trade.date)
+    .sort((a, b) => compareExecutionOrder(a, b, a.tradeId, b.tradeId)), [current, trade]);
+  // The chart follows the campaign selected in the audit so a multi-day hold
+  // plots every fill; the execution list beside it stays on this day.
+  const chartFills = (campaign?.trade === trade ? campaign.fills : null) ?? fills;
+  const storageKey = JSON.stringify(['campaign-links', current?.owner ?? 'local', accountId, trade.symbol]);
 
   const nativeCurrency = trade.currency || currency;
   const entry = fills.length ? fills[0].price : null;
@@ -108,15 +122,13 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
         <span>· {trade.executions} fills</span>
       </div>
 
-      {fills.length > 0 && (
-        <div className="mt-4 min-w-0 rounded-lg border border-card-border bg-card-bg p-3">
-          <ExecutionAuditPanel
-            collapsible
-            transactions={fills}
-            highlightedExecutionId={highlightedId}
-            onExecutionHover={setHighlightedId}
-          />
-        </div>
+      {current?.history && (
+        <>
+          {!current.owner && <p className="text-sm text-muted">Using local history. Unsynced executions may be missing.</p>}
+          <CampaignAudit key={storageKey} storageKey={storageKey} history={current.history}
+            journalRow={trade} highlightedId={highlightedId} onHover={setHighlightedId}
+            onChartFillsChange={onChartFillsChange} />
+        </>
       )}
 
       {/* Chart snapshot + executions + reflection, all visible so hovering a
@@ -125,8 +137,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
         <div className="min-w-0 overflow-hidden rounded-[12px] border-[2.5px] border-line bg-paper-card">
           <PaperTradeChart
             symbol={trade.symbol}
-            date={trade.date}
-            transactions={fills}
+            transactions={chartFills}
             highlightedExecutionId={highlightedId}
             onHover={setHighlightedId}
             onReplayDataChange={setReplaySnapshot}
@@ -136,15 +147,15 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
         <div className="flex flex-col gap-4">
           <div>
             <div className="mb-1.5 flex items-center justify-between text-[0.85rem] text-ink-soft">
-              <span>Executions</span>
+              <span>Day executions</span>
               <span>{trade.executions}</span>
             </div>
             <div className="mb-2 space-y-2">
-              <CopyReplayData snapshot={replaySnapshot} transactions={fills} />
+              <CopyReplayData snapshot={replaySnapshot} transactions={chartFills} />
             </div>
             <div className="max-h-[200px] overflow-y-auto rounded-[12px] border-[2.5px] border-line bg-paper-card p-1">
               {fills.length === 0 && (
-                <div className="px-2 py-3 text-center text-[0.85rem] text-ink-soft">{loaded?.trade === trade ? 'Could not load executions. Close and reopen this trade to retry.' : 'Loading executions…'}</div>
+                <div className="px-2 py-3 text-center text-[0.85rem] text-ink-soft">{current ? 'Could not load executions. Close and reopen this trade to retry.' : 'Loading executions…'}</div>
               )}
               {fills.map((fill) => (
                 <div
@@ -177,7 +188,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
 
       {/* Net P&L echo under the detail for quick reference */}
       <div className="mt-3 text-[0.85rem] text-ink-soft">
-        Net P&amp;L{' '}
+        Day net P&amp;L{' '}
         <span className={`font-hand text-[1.05rem] tabular-nums ${win ? 'text-paper-profit' : 'text-paper-loss'}`}>
           <TradeAmounts trade={trade} currency={currency} />
         </span>

@@ -83,6 +83,7 @@ export function toTransactionRecord(
         companyName: n.companyName || n.symbol,
         exchanges: n.exchanges || '',
         side,
+        brokerOrderId: n.brokerOrderId,
         orderType: n.orderType || 'MARKET',
         date: dateStr,
         time,

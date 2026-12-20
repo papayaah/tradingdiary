@@ -1,7 +1,8 @@
+import { timeToSeconds } from './execution-order';
 import type { TransactionRecord } from '../db/schema';
-import { compareExecutionOrder } from './execution-order';
-import { tradingDayFor } from './trading-day';
-import { splitIntoTradeGroups } from './trade-groups';
+import { tradingDayKey } from './trading-day';
+import { fxRate } from './pnl';
+import { splitIntoTradeGroups, sumLegs, type TradeLeg } from './trade-groups';
 
 export interface AggregatedTrade {
   /** Stable flat-to-flat trade-group key (present when built by
@@ -74,82 +75,11 @@ function formatTradeDate(dateStr: string): string {
   });
 }
 
-function timeToMinutes(time: string): number {
-  if (!time) return 0;
-  const parts = time.split(':').map(Number);
-  const h = parts[0] || 0;
-  const m = parts[1] || 0;
-  const s = parts[2] || 0;
-  if (isNaN(h) || isNaN(m) || isNaN(s)) return 0;
-  return h * 3600 + m * 60 + s;
-}
-
 /** Minutes spanned by a trade's fills (0 for single-fill trades). */
 function holdMinutesOf(txns: TransactionRecord[]): number {
   if (txns.length < 2) return 0;
-  const times = txns.map((t) => timeToMinutes(t.time));
+  const times = txns.map((t) => timeToSeconds(t.time));
   return Math.max(0, (Math.max(...times) - Math.min(...times)) / 60);
-}
-
-interface FIFOLot {
-  qty: number;
-  entryPrice: number;
-  multiplier: number;
-  commission: number;
-  commissionAccount: number;
-}
-
-function fxRate(t: TransactionRecord): number {
-  const source = t.currency?.toUpperCase();
-  const target = t.fxAccountCurrency?.toUpperCase();
-  if (!source || !target || source === target) return 1;
-  return t.fxRateToAccount && t.fxRateToAccount > 0 ? t.fxRateToAccount : 1;
-}
-
-/**
- * Effective cash-per-(qty×price) factor. IBKR's Flex report omits the contract
- * multiplier (futures point value, bond percent-of-par), so `price × qty` alone
- * mis-states P&L. Derive the true factor from the trade's own cash value:
- * |totalValue| / (qty × price). Yields 1 for shares, the point value for futures
- * (e.g. ¥100 for N225, HK$50 for HSI), and 0.01 for bonds — so realized P&L is in
- * real currency and matches the broker. Falls back to the reported multiplier.
- */
-function contractFactor(t: TransactionRecord): number {
-  const absQty = Math.abs(t.quantity);
-  const absPrice = Math.abs(t.price);
-  if (absQty > 0 && absPrice > 0 && t.totalValue) {
-    return Math.abs(t.totalValue) / (absQty * absPrice);
-  }
-  return t.multiplier || 1;
-}
-
-/**
- * Per-date accumulator for cross-day FIFO results.
- */
-interface DateAccum {
-  symbol: string;
-  companyName: string;
-  date: string;
-  transactions: TransactionRecord[];
-  // Self-derived gross (fallback when the broker didn't report realized P&L).
-  realizedGross: number;
-  realizedCommission: number;
-  realizedGrossAccount: number;
-  realizedCommissionAccount: number;
-  // Broker-reported realized P&L (IBKR fifoPnlRealized), already net of
-  // commissions. Preferred over the derived gross when it covers every close.
-  reportedNetNative: number;
-  reportedNetAccount: number;
-  closeCount: number;
-  closeReportedCount: number;
-  unrealizedPnL?: number; // Capture imported value
-  unrealizedPnLAccount?: number;
-  startPosition: number;
-  // Snapshot of the running position at the END of this date
-  endPosition: number;
-  endAvgCost: number;
-  // Direction of this day's trading in the symbol (derived per day).
-  side: 'LONG' | 'SHORT';
 }
 
 /**
@@ -169,241 +99,59 @@ function deriveDaySide(txns: TransactionRecord[]): 'LONG' | 'SHORT' {
 export function aggregateByDay(
   transactions: TransactionRecord[]
 ): DailySummary[] {
-  // ── Step 1: Group transactions by symbol ──
-  const bySymbol = new Map<string, { t: TransactionRecord; eDate: string }[]>();
-
-  for (const t of transactions) {
-    // Attribute realized P&L to the broker's official trading day when we have it
-    // (IBKR TradeDate) — this is what makes daily totals match IBKR's own reports
-    // for overnight/foreign sessions. Otherwise derive it from the execution
-    // timestamp with the exchange session roll.
-    const eDate = t.tradeDate || tradingDayFor(t.date, t.time, t.symbol);
-    const existing = bySymbol.get(t.symbol);
-    if (existing) {
-      existing.push({ t, eDate });
-    } else {
-      bySymbol.set(t.symbol, [{ t, eDate }]);
+  // Split once per account/instrument. Realized amounts belong to the
+  // closing leg's broker day, even when the position opened days earlier.
+  const buckets = new Map<string, TradeLeg[]>();
+  for (const group of splitIntoTradeGroups(transactions)) {
+    for (const leg of group.legs) {
+      const key = JSON.stringify([group.accountId, group.symbol, tradingDayKey(leg.transaction)]);
+      const bucket = buckets.get(key);
+      if (bucket) bucket.push(leg);
+      else buckets.set(key, [leg]);
     }
   }
-
-  // ── Step 2: Cross-day FIFO per symbol ──
-  const allDateAccums: DateAccum[] = [];
-
-  for (const [symbol, entries] of bySymbol) {
-    // FIFO must follow TRUE execution order (raw file date+time), never the
-    // trading-day date. The trading day only decides which day a realized amount
-    // is *attributed* to — reordering the matching itself pairs closes with the
-    // wrong lots and produces nonsensical P&L. Sort by raw timestamp here and
-    // bucket each closing trade's realized P&L into its trading day below.
-    entries.sort(({ t: a }, { t: b }) => compareExecutionOrder(a, b, a.tradeId, b.tradeId));
-
-    // Side is derived PER TRADING DAY (see the trade build below), never once per
-    // symbol: a symbol shorted on one day and traded long on another must show the
-    // correct side on each day's row. A single symbol-wide side would stamp the
-    // first-ever opening's direction onto every later day.
-
-    // FIFO lot queue carried across all dates
-    const openLots: FIFOLot[] = [];
-    let runningPosition = 0;
-
-    // One accumulator per trading day, keyed by that day.
-    const accumsByDate = new Map<string, DateAccum>();
-
-    for (const [index, { t, eDate }] of entries.entries()) {
-      let accum = accumsByDate.get(eDate);
-      if (!accum) {
-        accum = {
-          symbol,
-          companyName: t.companyName,
-          date: eDate,
-          transactions: [],
-          realizedGross: 0,
-          realizedCommission: 0,
-          realizedGrossAccount: 0,
-          realizedCommissionAccount: 0,
-          reportedNetNative: 0,
-          reportedNetAccount: 0,
-          closeCount: 0,
-          closeReportedCount: 0,
-          unrealizedPnL: undefined,
-          startPosition: runningPosition,
-          endPosition: 0,
-          endAvgCost: 0,
-          side: 'LONG', // placeholder; set per day at trade-build time
-        };
-        accumsByDate.set(eDate, accum);
-        allDateAccums.push(accum);
-      }
-
-      accum.transactions.push(t);
-      const isOpening = t.side === 'BUYTOOPEN' || t.side === 'SELLTOOPEN';
-      const qty = Math.abs(t.quantity);
-
-      // The broker's own realized P&L (IBKR FifoPnlRealized) is authoritative when
-      // present: already net of commissions, multiplier included, and correct even
-      // for positions opened before our import window. We prefer it over the FIFO
-      // estimate, but still walk the lots to derive gross (fallback) and to realize
-      // commissions so gross/commission reconcile either way.
-      const hasReportedRealized = t.realizedPnL != null;
-
-      // Capture imported unrealized P&L
-      if (t.unrealizedPnL != null) {
-        accum.unrealizedPnL = t.unrealizedPnL;
-        accum.unrealizedPnLAccount = t.unrealizedPnL * fxRate(t);
-      }
-
-      // An explicit open in the opposite direction starts a new position.
-      // Incomplete history can otherwise leave stale lots in the FIFO queue.
-      const longPosition = t.side === 'BUYTOOPEN' || t.side === 'SELLTOCLOSE';
-      if ((longPosition && runningPosition < 0) || (!longPosition && runningPosition > 0)) {
-        openLots.length = 0;
-        runningPosition = 0;
-      }
-      if (isOpening && qty > 0) {
-        openLots.push({
-          qty,
-          entryPrice: Math.abs(t.price),
-          multiplier: contractFactor(t),
-          commission: t.commission,
-          commissionAccount: t.commission * fxRate(t),
-        });
-        runningPosition += (t.side === 'BUYTOOPEN' ? qty : -qty);
-      } else if (!isOpening && qty > 0) {
-        // Closing transaction — match against open lots FIFO
-        let remaining = qty;
-        const closePrice = Math.abs(t.price);
-        accum.closeCount += 1;
-        if (hasReportedRealized) {
-          accum.closeReportedCount += 1;
-          accum.reportedNetNative += t.realizedPnL!;
-          accum.reportedNetAccount += t.realizedPnL! * fxRate(t);
-        }
-
-        while (remaining > 0.001 && openLots.length > 0) {
-          const lot = openLots[0];
-          const matched = Math.min(remaining, lot.qty);
-
-          const isLong = t.side === 'SELLTOCLOSE';
-          const matchedGross = isLong
-            ? (closePrice - lot.entryPrice) * matched * lot.multiplier
-            : (lot.entryPrice - closePrice) * matched * lot.multiplier;
-          accum.realizedGross += matchedGross;
-          // Realized profit is recognized using the closing execution day's rate.
-          accum.realizedGrossAccount += matchedGross * fxRate(t);
-
-          // Allocate opening lot commission proportionally.
-          const lotFraction = matched / (matched + (lot.qty - matched));
-          accum.realizedCommission += lot.commission * lotFraction;
-          accum.realizedCommissionAccount += lot.commissionAccount * lotFraction;
-          lot.commission -= lot.commission * lotFraction;
-          lot.commissionAccount -= lot.commissionAccount * lotFraction;
-
-          lot.qty -= matched;
-          remaining -= matched;
-
-          if (lot.qty < 0.001) {
-            openLots.shift();
-          }
-        }
-
-        accum.realizedCommission += t.commission;
-        accum.realizedCommissionAccount += t.commission * fxRate(t);
-        runningPosition += (t.side === 'BUYTOCLOSE' ? 1 : -1) * (qty - remaining);
-      }
-
-      // Snapshot open-lot state after this trade. Since the trading day only
-      // shifts dates forward (futures Globex roll), trading days are
-      // non-decreasing in execution order, so the last write for a given day
-      // reflects its end-of-day position.
-      const openQty = openLots.reduce((s, l) => s + l.qty, 0);
-      const openCost = openLots.reduce((s, l) => s + l.qty * l.entryPrice, 0);
-      accum.endPosition = Math.round(runningPosition * 100) / 100;
-      accum.endAvgCost = openQty > 0.001 ? openCost / openQty : 0;
-      if (entries[index + 1]?.eDate === eDate) continue;
-
-      // A complete intraday round trip can be priced directly even when the
-      // confirmation timestamps place a buy-to-close before its short sale.
-      if (!accum.startPosition && !accum.closeReportedCount && accum.closeCount > 0) {
-        const fills = accum.transactions;
-        const rate = fxRate(fills[0]);
-        let longQty = 0;
-        let shortQty = 0;
-        for (const fill of fills) {
-          const qty = Math.abs(fill.quantity);
-          if (fill.side === 'BUYTOOPEN') longQty += qty;
-          if (fill.side === 'SELLTOCLOSE') longQty -= qty;
-          if (fill.side === 'SELLTOOPEN') shortQty += qty;
-          if (fill.side === 'BUYTOCLOSE') shortQty -= qty;
-        }
-        if (!longQty && !shortQty && fills.every(fill => fxRate(fill) === rate)) {
-          accum.realizedGross = fills.reduce((total, fill) => {
-            const value = Math.abs(fill.quantity * fill.price) * contractFactor(fill);
-            return total + (fill.side.startsWith('BUY') ? -value : value);
-          }, 0);
-          accum.realizedCommission = fills.reduce((total, fill) => total + fill.commission, 0);
-          accum.realizedGrossAccount = accum.realizedGross * rate;
-          accum.realizedCommissionAccount = accum.realizedCommission * rate;
-          openLots.length = 0;
-          runningPosition = 0;
-          accum.endPosition = 0;
-          accum.endAvgCost = 0;
-        }
-      }
-    }
-  }
-
-  // ── Step 3: Build AggregatedTrade per date+symbol ──
   const byDate = new Map<string, AggregatedTrade[]>();
-
-  for (const acc of allDateAccums) {
-    const volume = acc.transactions.reduce((s, t) => s + Math.abs(t.quantity), 0);
-    // Prefer the broker's realized figure (net) when it covers every close;
-    // otherwise use the self-derived gross + commissions. Gross is derived from
-    // net so gross/commission reconcile in both paths (net = gross + commission,
-    // commission is negative).
-    const useReported = acc.closeCount > 0 && acc.closeReportedCount === acc.closeCount;
-    const nativeNetPnL = useReported ? acc.reportedNetNative : acc.realizedGross + acc.realizedCommission;
-    const netPnL = useReported ? acc.reportedNetAccount : acc.realizedGrossAccount + acc.realizedCommissionAccount;
-    const nativeGrossPnL = nativeNetPnL - acc.realizedCommission;
-    const grossPnL = netPnL - acc.realizedCommissionAccount;
-    const representativeFx = [...acc.transactions]
+  for (const legs of buckets.values()) {
+    // A reversal contributes two legs but remains one execution in the journal.
+    const fills = [...new Set(legs.map(leg => leg.transaction))];
+    const first = fills[0];
+    const last = legs[legs.length - 1];
+    const mark = fills.findLast(t => t.unrealizedPnL != null);
+    const date = tradingDayKey(first);
+    const volume = fills.reduce((s, t) => s + Math.abs(t.quantity), 0);
+    const representativeFx = [...fills]
       .reverse()
       .find((transaction) => transaction.fxRateToAccount != null);
 
     const trade: AggregatedTrade = {
-      symbol: acc.symbol,
-      companyName: acc.companyName,
-      date: acc.date,
-      firstTradeTime: acc.transactions[0].time,
-      currency: acc.transactions[0]?.currency || 'USD',
-      accountCurrency: representativeFx?.fxAccountCurrency ?? acc.transactions[0]?.currency ?? 'USD',
-      nativeGrossPnL,
-      nativeTotalCommissions: acc.realizedCommission,
-      nativeNetPnL,
-      nativeUnrealizedPnL: acc.unrealizedPnL,
+      symbol: first.symbol,
+      companyName: first.companyName,
+      date,
+      firstTradeTime: fills[0].time,
+      currency: fills[0]?.currency || 'USD',
+      accountCurrency: representativeFx?.fxAccountCurrency ?? fills[0]?.currency ?? 'USD',
+      ...sumLegs(legs),
+      nativeUnrealizedPnL: mark?.unrealizedPnL,
       fxRateToAccount: representativeFx?.fxRateToAccount,
       fxRateDate: representativeFx?.fxRateDate,
       volume,
-      executions: acc.transactions.length,
-      grossPnL,
-      totalCommissions: acc.realizedCommissionAccount,
-      netPnL,
-      unrealizedPnL: acc.unrealizedPnLAccount,
-      side: deriveDaySide(acc.transactions),
-      isOpen: Math.abs(acc.endPosition) > 0.01,
-      netQuantity: acc.endPosition,
-      openAvgCost: acc.endAvgCost,
-      multiplier: acc.transactions[0]?.multiplier ?? 1,
-      holdMinutes: holdMinutesOf(acc.transactions),
-      transactionIds: acc.transactions.map((t) => t.tradeId),
-      transactions: acc.transactions,
+      executions: fills.length,
+      unrealizedPnL: mark ? mark.unrealizedPnL! * fxRate(mark) : undefined,
+      side: deriveDaySide(fills),
+      isOpen: last.position !== 0,
+      netQuantity: last.position,
+      openAvgCost: last.average,
+      multiplier: fills[0]?.multiplier ?? 1,
+      holdMinutes: holdMinutesOf(fills),
+      transactionIds: fills.map((t) => t.tradeId),
+      transactions: fills,
     };
 
-    const existing = byDate.get(acc.date);
+    const existing = byDate.get(date);
     if (existing) {
       existing.push(trade);
     } else {
-      byDate.set(acc.date, [trade]);
+      byDate.set(date, [trade]);
     }
   }
 
@@ -434,7 +182,7 @@ function buildDailySummaries(byDate: Map<string, AggregatedTrade[]>): DailySumma
 
   for (const [date, trades] of byDate) {
     const sorted = trades.sort(
-      (a, b) => timeToMinutes(a.firstTradeTime) - timeToMinutes(b.firstTradeTime)
+      (a, b) => timeToSeconds(a.firstTradeTime) - timeToSeconds(b.firstTradeTime)
     );
 
     // Include all trades with realized OR unrealized P&L

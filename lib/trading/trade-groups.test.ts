@@ -249,3 +249,27 @@ describe('same-second fills — deterministic side (regression)', () => {
     expect(a).toBe(b);
   });
 });
+
+describe('same-second burst with hashed ids (regression)', () => {
+  // File imports mint hashed ids, so sorting a same-second burst by id can put
+  // a reported close ahead of the buys it closes. The walk must still follow
+  // the open/close tags and finish flat instead of leaving a phantom position
+  // that swallows every later trade in the symbol.
+  it('closes the burst and keeps the next day as its own trade', () => {
+    const groups = splitIntoTradeGroups([
+      tx({ tradeId: 'ex_a', side: 'SELLTOCLOSE', time: '11:10:19', quantity: 150, price: 101, realizedPnL: 150 }),
+      tx({ tradeId: 'ex_b', side: 'BUYTOOPEN', time: '11:10:19', quantity: 100, price: 100 }),
+      tx({ tradeId: 'ex_c', side: 'SELLTOCLOSE', time: '11:10:19', quantity: 50, price: 101, realizedPnL: 50 }),
+      tx({ tradeId: 'ex_d', side: 'BUYTOOPEN', time: '11:10:19', quantity: 100, price: 100 }),
+      tx({ tradeId: 'ibkr:1', date: '20260814', side: 'BUYTOOPEN', time: '09:30:00', quantity: 10, price: 100 }),
+      tx({ tradeId: 'ibkr:2', date: '20260814', side: 'SELLTOCLOSE', time: '09:40:00', quantity: 10, price: 102, realizedPnL: 20 }),
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(groups.every((g) => !g.isOpen && !g.missingEntry)).toBe(true);
+    expect(groups.map((g) => [g.side, g.openedDate, g.closedDate])).toEqual([
+      ['LONG', '20260813', '20260813'],
+      ['LONG', '20260814', '20260814'],
+    ]);
+  });
+});
