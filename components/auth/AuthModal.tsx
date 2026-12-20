@@ -62,13 +62,13 @@ export default function AuthModal({ callbackURL, onClose }: AuthModalProps) {
           preset={tailwindPreset}
           icons={defaultIconSet}
           title="Sign in to Trading Diary"
-          description="Sync your watchlist and receive server alerts across devices."
+          description="Work in progress — new registrations are closed for now. Existing and invited accounts can still sign in."
           buttonLabel="Continue with Google"
           callbackURL={callbackURL}
           showSignedIn={false}
           footer={
-            <p className="text-center text-xs text-gray-500 dark:text-gray-400">
-              Your journal remains private and is not posted to Google.
+            <p className="text-center text-xs text-muted">
+              You can still explore and use the journal locally in your browser without an account.
             </p>
           }
         />

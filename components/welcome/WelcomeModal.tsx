@@ -53,6 +53,19 @@ export default function WelcomeModal({ videoUrl }: WelcomeModalProps) {
     };
   }, []);
 
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeWelcomeModal(dontShowAgain);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, closeWelcomeModal, dontShowAgain]);
+
   if (!isOpen) return null;
 
   const handleClose = () => {
@@ -64,18 +77,28 @@ export default function WelcomeModal({ videoUrl }: WelcomeModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 md:p-6 bg-focus-backdrop backdrop-blur-[2px] animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
       role="dialog"
       aria-modal="true"
+      aria-label="Welcome to Trading Diary"
     >
-      <div className="relative w-full h-full sm:h-auto sm:w-[95vw] max-w-6xl bg-card-bg border-0 sm:border border-card-border rounded-none sm:rounded-2xl shadow-2xl overflow-hidden max-h-full sm:max-h-[92vh] flex flex-col">
+      <div
+        className="relative w-full h-full sm:h-auto sm:w-[95vw] max-w-6xl bg-paper border-0 sm:border-[2.5px] sm:border-line rounded-none sm:rounded-[12px] overflow-hidden max-h-full sm:max-h-[92vh] flex flex-col"
+        style={{
+          boxShadow: 'var(--paper-shadow)',
+          backgroundImage: 'radial-gradient(var(--dot) 1.4px, transparent 1.4px)',
+          backgroundSize: '22px 22px',
+        }}
+      >
         {/* Floating close button */}
         <button
+          type="button"
           onClick={handleClose}
-          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-30 p-2 text-white bg-black/60 hover:bg-black/80 rounded-full backdrop-blur-md transition-colors shadow-lg border border-white/20"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-30 p-2 text-ink bg-paper-card/95 hover:bg-paper-2 rounded-[10px] border-2 border-line transition-colors"
+          style={{ boxShadow: 'var(--paper-shadow)' }}
           aria-label="Close welcome screen"
         >
           <X size={18} />
@@ -84,7 +107,7 @@ export default function WelcomeModal({ videoUrl }: WelcomeModalProps) {
         {/* Scrollable body */}
         <div className="overflow-y-auto flex-1 min-h-0">
           {/* Hero demo video (16:9), full-bleed aspect-ratio fit */}
-          <div className="w-full flex items-center justify-center bg-muted-bg border-b border-card-border overflow-hidden">
+          <div className="w-full flex items-center justify-center bg-paper border-b-[2.5px] border-line overflow-hidden">
             {!videoUrl ? (
               <WelcomeHeroVideo />
             ) : isMp4 ? (
@@ -117,12 +140,15 @@ export default function WelcomeModal({ videoUrl }: WelcomeModalProps) {
           </div>
 
           {/* Staggered portrait shorts grid (1 col mobile, 2 cols tablet/iPad, 4 cols desktop) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-card-border">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 p-3 sm:p-5">
             {SHORTS.map((short, idx) => (
               <div
                 key={short.key}
-                className="relative aspect-[9/16] overflow-hidden bg-card-bg transition-opacity duration-300"
-                style={{ animationDelay: `${idx * 150}ms` }}
+                className="relative aspect-[9/16] overflow-hidden rounded-[12px] border-2 border-line bg-paper-card transition-opacity duration-300"
+                style={{
+                  animationDelay: `${idx * 150}ms`,
+                  boxShadow: 'var(--paper-shadow)',
+                }}
               >
                 <video
                   key={`${short.key}-${isDarkMode}`}
@@ -144,35 +170,36 @@ export default function WelcomeModal({ videoUrl }: WelcomeModalProps) {
           </div>
         </div>
 
-        {/* Footer actions with modern minimal version & update tag */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-t border-card-border bg-muted-bg/30 flex-shrink-0">
+        {/* Footer actions */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-t-2 border-dashed border-line-soft bg-paper-card flex-shrink-0">
           <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-muted hover:text-foreground transition-colors">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-ink-soft hover:text-ink transition-colors">
               <input
                 type="checkbox"
                 checked={dontShowAgain}
                 onChange={(e) => setDontShowAgain(e.target.checked)}
-                className="rounded border-card-border bg-background text-accent focus:ring-accent"
+                className="border-line bg-paper-card accent-paper-profit focus:ring-line"
               />
               <span>Don&apos;t show this welcome screen again</span>
             </label>
 
-            <span className="hidden md:inline text-[11px] font-medium text-muted/60">
-              Trading Diary v{version} • Updated Aug 2026
+            <span className="hidden md:inline font-hand text-[13px] text-ink-soft">
+              Trading Diary v{version} • Updated Dec 2026
             </span>
           </div>
 
           <div className="flex items-center gap-3 w-full sm:w-auto">
             <button
+              type="button"
               onClick={handleClose}
-              className="flex-1 sm:flex-initial px-4 py-2 text-xs font-semibold rounded-xl text-muted hover:text-foreground hover:bg-muted-bg transition-colors"
+              className="flex-1 sm:flex-initial px-4 py-2 text-xs font-semibold rounded-[10px] border-2 border-line bg-paper-card text-ink hover:bg-paper-2 transition-colors"
             >
               Explore App
             </button>
             <Link
               href="/import"
               onClick={handleClose}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-semibold rounded-xl bg-accent text-white hover:bg-accent/90 shadow-md shadow-accent/20 transition-all"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-semibold rounded-[10px] border-2 border-ink bg-ink text-paper-card hover:opacity-90 transition-opacity"
             >
               <Upload size={14} />
               Import First Trades

@@ -18,11 +18,14 @@ type Bubble = 'first' | 'second' | null;
 
 function SpeechBubble({ children }: { children: React.ReactNode }) {
   return (
-    <div className="absolute left-[42%] top-[5%] z-10 max-w-[44%] rounded-2xl border-2 sm:border-4 border-foreground bg-card-bg/95 px-3 py-2 text-[10px] font-medium leading-snug text-foreground shadow-lg sm:rounded-3xl sm:px-6 sm:py-4 sm:text-lg md:text-xl">
+    <div
+      className="absolute left-[42%] top-[5%] z-10 max-w-[44%] rounded-[16px] sm:rounded-[24px] border-2 sm:border-[3px] border-line bg-paper-card/95 px-3 py-2 font-hand text-[11px] font-medium leading-snug text-ink sm:px-6 sm:py-4 sm:text-lg md:text-xl"
+      style={{ boxShadow: 'var(--paper-shadow)' }}
+    >
       {children}
       <span
         aria-hidden
-        className="absolute -left-2 bottom-4 h-4 w-4 rotate-45 border-b-2 border-l-2 sm:-left-3 sm:h-6 sm:w-6 sm:border-b-4 sm:border-l-4 border-foreground bg-card-bg"
+        className="absolute -left-2 bottom-4 h-4 w-4 rotate-45 border-b-2 border-l-2 sm:-left-2.5 sm:h-5 sm:w-5 sm:border-b-[3px] sm:border-l-[3px] border-line bg-paper-card"
       />
     </div>
   );
@@ -66,10 +69,10 @@ function TypewriterText({
       <span aria-hidden>
         {text.slice(0, visibleLength)}
         {!isComplete && (
-          <span className="ml-0.5 inline-block h-[1em] w-0.5 animate-pulse bg-foreground align-[-0.12em]" />
+          <span className="ml-0.5 inline-block h-[1em] w-0.5 animate-pulse bg-ink align-[-0.12em]" />
         )}
         {showRocket && isComplete && (
-          <Rocket className="ml-1 inline-block size-[1em] align-[-0.12em] text-accent" />
+          <Rocket className="ml-1 inline-block size-[1em] align-[-0.12em] text-paper-profit" />
         )}
       </span>
     </>
@@ -116,7 +119,7 @@ export function WelcomeHeroVideo() {
   };
 
   return (
-    <div className="relative w-full aspect-video max-h-[52vh] overflow-hidden bg-muted-bg">
+    <div className="relative w-full aspect-video max-h-[52vh] overflow-hidden bg-paper">
       <video
         src={INTRO_VIDEO}
         autoPlay

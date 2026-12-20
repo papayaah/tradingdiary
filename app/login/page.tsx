@@ -52,17 +52,17 @@ function LoginContent() {
                 <AuthCard
                     preset={tailwindPreset}
                     icons={defaultIconSet}
-                    title="Welcome back"
-                    description="Sign in to sync your trades and watchlist across devices."
+                    title="Sign in (invite-only)"
+                    description="Trading Diary is still a work in progress and not open for public registration yet. Existing and invited accounts can still sign in."
                     buttonLabel="Continue with Google"
                     callbackURL={returnTo}
                     continueLabel="Continue to Trading Diary"
                     onContinue={() => router.push(returnTo)}
                     onSignedOut={() => router.refresh()}
                     footer={
-                        <p className="text-xs text-center text-gray-500 dark:text-gray-400">
-                            Your journal is private and is not posted to Google. By continuing you
-                            agree to the Terms and Privacy Policy.
+                        <p className="text-xs text-center text-muted">
+                            You can still explore and use the journal locally in your browser without
+                            an account.
                         </p>
                     }
                 />
