@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { DailySummary } from '@/lib/trading/aggregator';
-import { formatCurrency } from '@/lib/currency';
+import { formatCurrency, getCurrencySymbol } from '@/lib/currency';
 import { getTradePnlDisplay } from '@/lib/trading/pnl-display';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -63,14 +63,14 @@ function agendaLabel(key: string): string {
   return new Date(y, m, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-function shortPnL(value: number): string {
+function shortPnL(value: number, currency: string): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? '−' : '+';
   if (abs >= 1000) {
     const k = abs / 1000;
-    return `${sign}$${k.toFixed(k >= 100 ? 0 : k >= 10 ? 1 : 2)}K`;
+    return `${sign}${getCurrencySymbol(currency)}${k.toFixed(k >= 100 ? 0 : k >= 10 ? 1 : 2)}K`;
   }
-  return `${sign}$${abs.toFixed(0)}`;
+  return `${sign}${getCurrencySymbol(currency)}${abs.toFixed(0)}`;
 }
 
 // Irregular blob radii so each highlighter swipe looks hand-drawn, not printed.
@@ -79,10 +79,19 @@ const HIGHLIGHT_RADIUS = '42% 58% 54% 46% / 62% 48% 60% 44%';
 interface PaperCalendarProps {
   summaries: DailySummary[] | null;
   currency: string;
+  startingBalance?: number;
 }
 
-export default function PaperCalendar({ summaries, currency }: PaperCalendarProps) {
+export default function PaperCalendar({ summaries, currency, startingBalance }: PaperCalendarProps) {
   const router = useRouter();
+  const [showPercent, setShowPercent] = useState(false);
+  const validBalance = startingBalance != null && Number.isFinite(startingBalance) && startingBalance > 0
+    ? startingBalance
+    : undefined;
+  const showReturn = showPercent && validBalance !== undefined;
+  const percentFormat = useMemo(() => new Intl.NumberFormat('en-US', {
+    style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2,
+  }), []);
   const [view, setView] = useState(() => {
     const now = new Date();
     return { y: now.getFullYear(), m: now.getMonth() };
@@ -184,17 +193,29 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
     const startKey = keyFromDate(gridStart);
     const endKey = keyFromDate(gridEnd);
     let net = 0;
+    let absolutePnL = 0;
     let trades = 0;
     let wins = 0;
     for (const s of summaries ?? []) {
       if (s.date >= startKey && s.date <= endKey) {
         net += s.totalPnL;
+        absolutePnL += Math.abs(s.totalPnL);
         trades += s.totalTrades;
         wins += s.winCount;
       }
     }
-    return { net, trades, winRate: trades > 0 ? (wins / trades) * 100 : 0 };
+    return { net, absolutePnL, trades, winRate: trades > 0 ? (wins / trades) * 100 : 0 };
   }, [gridStart, gridEnd, summaries]);
+
+  function pnlLabel(value: number, compact = false) {
+    if (showPercent) {
+      const denominator = validBalance ?? stats.absolutePnL;
+      return percentFormat.format(denominator > 0 ? value / denominator : 0);
+    }
+    return compact ? shortPnL(value, currency) :
+      (value < 0 ? '−' : '+') + formatCurrency(Math.abs(value), currency);
+  }
+
 
   const changeMonth = (delta: number) => {
     setSelectedKey(null);
@@ -246,7 +267,6 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
   }, [rangeMenuOpen]);
 
   const selected = selectedKey ? byDate.get(selectedKey) ?? null : null;
-  const netSign = stats.net >= 0 ? '+' : '−';
   const netClass = stats.net >= 0 ? 'text-paper-profit' : 'text-paper-loss';
 
   const gridStartKey = keyFromDate(gridStart);
@@ -287,7 +307,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
               style={{ background: win ? 'var(--hl-green)' : 'var(--hl-red)', borderRadius: HIGHLIGHT_RADIUS }}
             />
             <span className="relative whitespace-nowrap font-hand text-[clamp(1rem,2cqw,2rem)] tabular-nums text-ink">
-              {shortPnL(s.totalPnL)}
+              {pnlLabel(s.totalPnL, true)}
             </span>
           </span>
         )}
@@ -350,7 +370,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
                 <div className="flex min-h-[clamp(84px,14vw,160px)] flex-col items-center justify-center p-1 text-center">
                   {wk.has && (
                     <span className={`font-hand text-[clamp(0.85rem,1.7vw,1.25rem)] tabular-nums ${wk.net >= 0 ? 'text-paper-profit' : 'text-paper-loss'}`}>
-                      {shortPnL(wk.net)}
+                      {pnlLabel(wk.net, true)}
                     </span>
                   )}
                 </div>
@@ -379,9 +399,9 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
             </span>
             <span className="flex shrink-0 flex-col items-end whitespace-nowrap tabular-nums">
               <span className={`font-hand text-[1.05rem] ${pnl.primaryAmount >= 0 ? 'text-paper-profit' : 'text-paper-loss'}`}>
-                {formatCurrency(pnl.primaryAmount, pnl.primaryCurrency)}
+                {showReturn ? pnlLabel(trade.netPnL) : formatCurrency(pnl.primaryAmount, pnl.primaryCurrency)}
               </span>
-              {pnl.secondaryCurrency && pnl.secondaryAmount != null && (
+              {!showReturn && pnl.secondaryCurrency && pnl.secondaryAmount != null && (
                 <span className="text-xs text-ink-soft">
                   {formatCurrency(pnl.secondaryAmount, pnl.secondaryCurrency)}
                 </span>
@@ -402,7 +422,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="font-hand text-[1.3rem] text-ink">{longDate(selectedKey)}</span>
         <span className={`font-hand text-[1.3rem] tabular-nums ${selected.totalPnL >= 0 ? 'text-paper-profit' : 'text-paper-loss'}`}>
-          {selected.totalPnL >= 0 ? '+' : '−'}{formatCurrency(Math.abs(selected.totalPnL), currency)}
+          {pnlLabel(selected.totalPnL)}
         </span>
         <span className="text-[0.95rem] text-ink-soft">
           {selected.totalTrades} trades · {Math.round(selected.winRate)}% win
@@ -448,11 +468,28 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
             <span>{shortDate(gridStart)} – {shortDate(gridEnd)} {`'${String(gridEnd.getFullYear()).slice(2)}`}</span>
           )}
         </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Calendar P&L display" className="inline-flex rounded-lg border border-line-soft bg-paper-card p-0.5 text-sm">
+            <button type="button" aria-pressed={!showPercent} onClick={() => setShowPercent(false)}
+              className={`rounded-md px-2 py-1 ${!showPercent ? 'bg-paper-2 text-ink' : 'text-ink-soft hover:text-ink'}`}>
+              Amount
+            </button>
+            <button type="button" aria-pressed={showPercent} onClick={() => setShowPercent(true)}
+              className={`rounded-md px-2 py-1 disabled:opacity-50 ${showPercent ? 'bg-paper-2 text-ink' : 'text-ink-soft hover:text-ink'}`}>
+              %
+            </button>
+          </div>
+          {showPercent && (
+            <span className="text-xs text-ink-soft">
+              {showReturn ? 'Percent of starting balance' : 'Share of P&L in this range'}
+            </span>
+          )}
+        </div>
 
         <div className="flex w-full items-start justify-between gap-4 sm:contents">
         <div className="flex flex-col">
           <span className={`font-hand text-[clamp(1.6rem,3.4vw,2.6rem)] leading-none tabular-nums ${netClass}`}>
-            {netSign}{formatCurrency(Math.abs(stats.net), currency)}
+            {pnlLabel(stats.net)}
           </span>
           <div ref={rangeMenuRef} className="relative mt-0.5">
             <button
@@ -576,7 +613,7 @@ export default function PaperCalendar({ summaries, currency }: PaperCalendarProp
                       className="absolute -inset-x-2 inset-y-[14%] -z-10 -rotate-[2deg]"
                       style={{ background: win ? 'var(--hl-green)' : 'var(--hl-red)', borderRadius: HIGHLIGHT_RADIUS }}
                     />
-                    <span className="relative font-hand text-[23px] tabular-nums text-ink">{shortPnL(s.totalPnL)}</span>
+                    <span className="relative font-hand text-[23px] tabular-nums text-ink">{pnlLabel(s.totalPnL, true)}</span>
                   </span>
                 </button>
                 {open && (

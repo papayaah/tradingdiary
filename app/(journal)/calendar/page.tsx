@@ -9,7 +9,8 @@ import PaperCalendar from '@/components/calendar/PaperCalendar';
 
 export default function CalendarPage() {
   const { accounts, selectedAccountId } = useAccount();
-  const currency = accounts.find((a) => a.accountId === selectedAccountId)?.currency ?? 'USD';
+  const account = accounts.find((a) => a.accountId === selectedAccountId);
+  const currency = account?.currency ?? 'USD';
   const [summaries, setSummaries] = useState<DailySummary[] | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -46,7 +47,12 @@ export default function CalendarPage() {
         {!ready ? (
           <div className="py-24 text-center text-[1.1rem] text-ink-soft">Loading your journal…</div>
         ) : (
-          <PaperCalendar summaries={summaries ?? []} currency={currency} />
+          <PaperCalendar
+            key={selectedAccountId}
+            summaries={summaries ?? []}
+            currency={currency}
+            startingBalance={account?.initialBalance}
+          />
         )}
       </div>
     </div>
