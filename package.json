@@ -44,7 +44,8 @@
     "db:schema:pull": "drizzle-kit pull",
     "db:pull": "bash scripts/db-pull.sh",
     "db:seed": "tsx scripts/seed-watches.ts",
-    "scanner": "tsx lib/scanner/main.ts"
+    "scanner": "tsx lib/scanner/main.ts",
+    "ibkr:confirmations-pnl": "tsx scripts/check-confirmation-pnl.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.53",

@@ -40,3 +40,9 @@
 - Keep feature code modular and domain-focused. Prefer small components, hooks, utilities, and data-access functions with one clear responsibility over large all-in-one files.
 - Put reusable feature pieces in a dedicated folder and keep route/page components focused on composition and page-level state.
 - Share behavior between pages instead of copying forms, validation, normalization, or persistence logic.
+
+## IBKR Flex feeds & checking live intraday P&L
+
+- **Trade Confirmation Flex query** (`ibkr_flex_connection.confirmation_query_id`, implemented in `lib/ibkr-flex/confirmations.ts`): near-real-time intraday executions for the current / in-progress trading session (marks rows `preliminary = true` and converts foreign currency using published FX rates via `lib/ibkr-flex/confirmation-fx.ts`).
+- **Activity Flex query** (`ibkr_flex_connection.query_id`, implemented in `lib/ibkr-flex/sync.ts`): finalized end-of-day statement synced daily after settlement (`14:10 Asia/Manila` via `lib/ibkr-flex/schedule.ts`). Replaces preliminary confirmation rows with IBKR's settled commissions, FX rates (`FXRateToBase`), and official history.
+- **Read-only live P&L check**: run `npm run ibkr:confirmations-pnl` (or `npm run ibkr:confirmations-pnl -- user@example.com`), which executes `scripts/check-confirmation-pnl.ts` against the local DB's stored Flex connection, recent settled Activity Flex, and prior open FIFO lots without mutating the database. Note: IBKR caches multi-day confirmation ranges while `today..today` stays fresh after US midnight ET, whereas before US midnight ET `today..today` returns 0 rows and `today..tomorrow` returns current-day Asian/overnight fills — the script unions both windows by `TradeID`.

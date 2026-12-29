@@ -40,3 +40,13 @@ ssh -i ~/.ssh/id_rsa root@5.223.53.140 'cd /srv/tradingdiary && docker compose -
 ```
 
 Open `vnc://localhost:5900` to complete gateway 2FA authentication. See [`docs/specs/hybrid-futures-provider-setup.md`](docs/specs/hybrid-futures-provider-setup.md) for full setup details.
+
+## IBKR Flex Intraday P&L Check
+
+Check current intraday realized P&L from IBKR Trade Confirmations (read-only, combined with local DB FIFO carryover):
+
+```bash
+npm run ibkr:confirmations-pnl
+```
+
+Optionally pass an email to target a specific local user (`npm run ibkr:confirmations-pnl -- you@example.com`). Run `npm run db:pull` first if your local DB is behind production on prior open positions.
