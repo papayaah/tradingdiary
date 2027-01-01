@@ -742,15 +742,17 @@ export async function pullJournal(userId: string, since: number): Promise<Journa
 
   const execChangedIds = changedIds('execution');
   const execRows = execChangedIds
-    ? execChangedIds.size > 0
-      ? await db
-          .select()
-          .from(execution)
-          .where(and(
-            eq(execution.userId, userId),
-            inArray(execution.id, [...execChangedIds]),
-          ))
-      : []
+    ? execChangedIds.size === 0
+      ? []
+      : execChangedIds.size <= 1000
+        ? await db
+            .select()
+            .from(execution)
+            .where(and(
+              eq(execution.userId, userId),
+              inArray(execution.id, [...execChangedIds]),
+            ))
+        : await db.select().from(execution).where(eq(execution.userId, userId))
     : await db.select().from(execution).where(eq(execution.userId, userId));
   const cashRows = await db.select().from(cashFlow).where(eq(cashFlow.userId, userId));
   const groupRows = await db.select().from(tradeGroup).where(eq(tradeGroup.userId, userId));
@@ -793,7 +795,9 @@ export async function pullJournal(userId: string, since: number): Promise<Journa
 
   return {
     authenticated: true,
-    seq: changed && changed.length ? Math.max(...changed.map((e) => e.seq)) : since,
+    seq: changed && changed.length
+      ? changed.reduce((max, e) => (e.seq > max ? e.seq : max), since)
+      : since,
     accounts: accountsPart.upserts.map((a) => ({
       accountId: a.clientAccountId, name: a.name, type: a.type, currency: a.currency,
       address: a.address, importedAt: a.importedAt ? Date.parse(a.importedAt) : 0,
