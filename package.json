@@ -45,6 +45,7 @@
     "db:pull": "bash scripts/db-pull.sh",
     "db:seed": "tsx scripts/seed-watches.ts",
     "scanner": "tsx lib/scanner/main.ts",
+    "ibkr:tunnel": "bash scripts/ibkr-tunnel.sh",
     "ibkr:confirmations-pnl": "tsx scripts/check-confirmation-pnl.ts"
   },
   "dependencies": {

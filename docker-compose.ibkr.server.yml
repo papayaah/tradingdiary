@@ -30,6 +30,8 @@ services:
     container_name: tradingdiary-ibkr
     restart: unless-stopped
     environment:
+      # Keep settings outside Jts so image upgrades ship a new Gateway install.
+      TWS_SETTINGS_PATH: /home/ibgateway/tws_settings
       TWS_USERID: ${IBKR_USER}
       TWS_PASSWORD: ${IBKR_PASSWORD}
       TRADING_MODE: ${TRADING_MODE:-live}
@@ -53,7 +55,7 @@ services:
       # VNC only, loopback only. Access via SSH tunnel; never expose publicly.
       - "127.0.0.1:5900:5900"
     volumes:
-      - ibkr_settings:/home/ibgateway/Jts
+      - ibkr_tws_settings:/home/ibgateway/tws_settings
     networks:
       ibkr-net:
         aliases:
@@ -65,4 +67,4 @@ networks:
     name: tradingdiary-ibkr-net
 
 volumes:
-  ibkr_settings:
+  ibkr_tws_settings:
