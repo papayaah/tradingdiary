@@ -27,6 +27,14 @@ export function compareSequenceIds(a: string | undefined, b: string | undefined)
   if (sa === sb) return 0;
   if (!sa) return 1;
   if (!sb) return -1;
+  const ibkrPrefix = /^ibkr:([^:]+):(\d+)$/;
+  const ma = sa.match(ibkrPrefix);
+  const mb = sb.match(ibkrPrefix);
+  if (ma && mb && ma[1] === mb[1]) {
+    const na = Number(ma[2]);
+    const nb = Number(mb[2]);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na < nb ? -1 : 1;
+  }
   const na = Number(sa);
   const nb = Number(sb);
   if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na < nb ? -1 : 1;

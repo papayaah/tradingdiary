@@ -56,25 +56,31 @@ export function toTransactionRecord(
         state.positions[symbol] = currentPos - qty;
     }
 
-    // Deterministic execution identity. Re-importing the same file must never
-    // mint new records — the id is derived purely from stable execution content,
-    // never Date.now(). This is what makes duplicate detection and cross-device
-    // sync idempotent (see lib/journal/execution-key.ts). The occurrence counter
-    // disambiguates genuinely identical fills while staying stable across
-    // re-imports of the same source.
-    const identity = [
-        accountId,
-        n.orderId?.trim() || '',
-        symbol,
-        n.side,
-        dateStr,
-        time,
-        qty,
-        price,
-    ].join('|');
-    const occurrence = state.occurrences.get(identity) ?? 0;
-    state.occurrences.set(identity, occurrence + 1);
-    const tradeId = `ex_${cyrb53(identity)}_${occurrence}`;
+    // Deterministic execution identity. When an IBKR TradeID is present, use
+    // `ibkr:<brokerAccount>:<tradeId>` so manual IBKR CSV/XML uploads, Activity
+    // Flex, and Trade Confirmation Flex all resolve to the exact same key and
+    // never duplicate each other. For other brokers, derive a stable content
+    // hash with an occurrence counter (never Date.now()).
+    const ibkrTradeId = n.ibkrTradeId?.trim();
+    let tradeId: string;
+    if (ibkrTradeId) {
+        const brokerAccount = n.accountId?.trim() || accountId;
+        tradeId = `ibkr:${brokerAccount}:${ibkrTradeId}`;
+    } else {
+        const identity = [
+            accountId,
+            n.orderId?.trim() || '',
+            symbol,
+            n.side,
+            dateStr,
+            time,
+            qty,
+            price,
+        ].join('|');
+        const occurrence = state.occurrences.get(identity) ?? 0;
+        state.occurrences.set(identity, occurrence + 1);
+        tradeId = `ex_${cyrb53(identity)}_${occurrence}`;
+    }
 
     return {
         tradeId,

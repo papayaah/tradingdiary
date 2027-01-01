@@ -9,7 +9,7 @@ const row = 'DATA,CONF,U1,123,FCEF7,SELL,-1,8060.5,20261216;223100,20261217,-1.2
 describe('IBKR dual feeds', () => {
   it('keeps the previous session across Manila midnight and year rollover', () => {
     expect(confirmationRange(new Date('2026-12-31T16:20:00Z'))).toEqual({
-      from: '20261231', to: '20270101',
+      from: '20261231', to: '20270101', next: '20270102',
     });
   });
 

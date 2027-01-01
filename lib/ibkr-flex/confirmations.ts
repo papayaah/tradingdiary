@@ -36,7 +36,13 @@ export async function parseConfirmations(csv: string) {
 export function confirmationRange(now: Date) {
   const formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' });
   const from = formatter.format(new Date(now.getTime() - 86_400_000));
-  return { from: from.replaceAll('-', ''), to: formatter.format(now).replaceAll('-', '') };
+  const to = formatter.format(now);
+  const next = formatter.format(new Date(now.getTime() + 86_400_000));
+  return {
+    from: from.replaceAll('-', ''),
+    to: to.replaceAll('-', ''),
+    next: next.replaceAll('-', ''),
+  };
 }
 
 export async function syncConfirmations(userId: string, now = new Date(), manual = false) {
@@ -46,7 +52,10 @@ export async function syncConfirmations(userId: string, now = new Date(), manual
         new Date(now.getTime() - (manual ? 60_000 : 295_000)).toISOString())))).returning();
   if (!claim?.confirmationQueryId) return null;
   const dateRange = confirmationRange(now);
-  // IBKR can return a stale combined report while the individual days have new fills.
+  // IBKR can return a stale combined report while individual days have new fills.
+  // Before US Eastern midnight, `today..today` returns 0 rows even when Asian or
+  // overnight fills already exist for that TradeDate, while `today..tomorrow`
+  // returns them.
   const token = decryptFlexToken(claim.encryptedToken);
   const rows = [];
   for (const day of [dateRange.from, dateRange.to]) {
@@ -56,6 +65,17 @@ export async function syncConfirmations(userId: string, now = new Date(), manual
     const fills = await parseConfirmations(csv);
     if (fills.some(row => row.tradeDate !== day)) throw new Error('Unexpected confirmation trading date.');
     rows.push(...fills);
+    if (day === dateRange.to && fills.length === 0) {
+      const forwardCsv = await retrieveFlexStatement(token, claim.confirmationQueryId, {
+        dateRange: { from: dateRange.to, to: dateRange.next },
+      });
+      const forwardFills = await parseConfirmations(forwardCsv);
+      const allowedDays = new Set([dateRange.to, dateRange.next]);
+      if (forwardFills.some(row => !row.tradeDate || !allowedDays.has(row.tradeDate))) {
+        throw new Error('Unexpected confirmation trading date.');
+      }
+      rows.push(...forwardFills);
+    }
   }
   if (!rows.length) return 0;
   const payload = buildJournalPayload(rows);

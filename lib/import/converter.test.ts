@@ -124,4 +124,19 @@ describe('toTransactionRecords — deterministic identity', () => {
     expect(withPriorPosition.side).toBe('SELLTOCLOSE');
     expect(withoutPriorPosition.tradeId).toBe(withPriorPosition.tradeId);
   });
+
+  it('uses canonical ibkr:<account>:<tradeId> when ibkrTradeId is present so manual uploads match Flex sync', () => {
+    const [manual] = toTransactionRecords(
+      [tx({ accountId: 'U1137487', ibkrTradeId: '10809306741', orderId: '45165992154' })],
+      'ibkr-flex:U1137487',
+      'USD',
+    );
+    const [confirmation] = toTransactionRecords(
+      [tx({ accountId: 'U1137487', ibkrTradeId: '10809306741', orderId: '10809306741' })],
+      'ibkr-flex:U1137487',
+      'USD',
+    );
+    expect(manual.tradeId).toBe('ibkr:U1137487:10809306741');
+    expect(confirmation.tradeId).toBe('ibkr:U1137487:10809306741');
+  });
 });

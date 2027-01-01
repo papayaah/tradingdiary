@@ -58,11 +58,7 @@ export function buildJournalPayload(transactions: NormalizedTransaction[]): Jour
     }
     const ordered = [...unique.values()].sort((a, b) =>
       compareExecutionOrder(a, b, a.orderId, b.orderId));
-    const converted = toTransactionRecords(ordered, clientId, IBKR_BASE_CURRENCY);
-    converted.forEach((fill, index) => {
-      fill.tradeId = 'ibkr:' + brokerAccount + ':' + ordered[index].orderId;
-      executions.push(fill);
-    });
+    executions.push(...toTransactionRecords(ordered, clientId, IBKR_BASE_CURRENCY));
   }
 
   return {
