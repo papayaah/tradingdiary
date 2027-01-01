@@ -16,6 +16,7 @@ import {
   setRuntimeFuturesProvider,
 } from '@/lib/chart/providers';
 import { syncDueIbkrFlexConnections } from '@/lib/ibkr-flex/scheduler';
+import { backfillFuturesBars } from '@/lib/chart/futures-backfill';
 
 async function main() {
   const initialControl = await readScannerControl();
@@ -209,6 +210,27 @@ async function main() {
     Math.max(30_000, Number(process.env.IBKR_FLEX_SCHEDULER_TICK_MS ?? 60_000)),
   );
 
+  // Save bars for traded futures days before IBKR's ~2-year history drops them.
+  let backfillRunning = false;
+  const runFuturesBackfill = async () => {
+    if (backfillRunning) return;
+    backfillRunning = true;
+    try {
+      const result = await backfillFuturesBars(Number(process.env.FUTURES_BACKFILL_BATCH ?? 5));
+      if (result.saved || result.failed) {
+        console.log(`[scanner] futures bars pending=${result.pending} saved=${result.saved} failed=${result.failed}`);
+      }
+    } catch (err) {
+      console.error('[scanner] futures backfill error:', err instanceof Error ? err.message : err);
+    } finally {
+      backfillRunning = false;
+    }
+  };
+  const ibkrConfigured = Boolean(process.env.IBKR_GATEWAY_HOST) || process.env.IBKR_ENABLED === 'true';
+  const backfillTimer = ibkrConfigured
+    ? setInterval(() => void runFuturesBackfill(), Math.max(30_000, Number(process.env.FUTURES_BACKFILL_TICK_MS ?? 60_000)))
+    : null;
+
   const scheduleTimer = setInterval(async () => {
     if (scannerPaused) return;
     try {
@@ -243,6 +265,7 @@ async function main() {
     clearInterval(heartbeatTimer);
     clearInterval(controlTimer);
     clearInterval(flexSyncTimer);
+    if (backfillTimer) clearInterval(backfillTimer);
     if (governorTimer) clearInterval(governorTimer);
     // Remove the heartbeat row so a stopped worker leaves no ghost in the admin
     // "workers" list; an ungraceful exit is still covered by staleness detection.

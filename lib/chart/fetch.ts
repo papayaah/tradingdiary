@@ -1,6 +1,11 @@
 import type { OHLCCandle } from './types';
 import { getCachedCandles, setCachedCandles } from './cache';
 
+/** The market data source no longer has bars for this instrument and day. */
+export class ChartHistoryUnavailableError extends Error {
+  readonly unavailable = true;
+}
+
 export async function fetchCandles(
   symbol: string,
   date: string,
@@ -21,6 +26,7 @@ export async function fetchCandles(
   }
 
   const data = await res.json();
+  if (data.unavailable) throw new ChartHistoryUnavailableError(data.error);
   const candles: OHLCCandle[] = data.candles || [];
 
   // Cache for future use

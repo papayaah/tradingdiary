@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { expiredFuturesContracts } from '@/lib/trading/futures-symbol';
 import { Sparkles } from 'lucide-react';
 import { loadDemoSampleData } from '@/lib/import/sample-loader';
 import DropZone from '@/components/import/DropZone';
@@ -600,6 +601,14 @@ export default function TradeImportWorkspace() {
           ? `To "${targetAccount.name}". Skipped ${duplicateCount} already-imported duplicate${duplicateCount === 1 ? '' : 's'}.`
           : `Imported to account "${targetAccount.name}" (${targetAccount.currency})`,
       });
+
+      const expired = expiredFuturesContracts(transactions);
+      if (expired.length) {
+        toast.info(`Charts unavailable for ${expired.length} older futures contract${expired.length === 1 ? '' : 's'}`, {
+          description: 'IBKR keeps futures price data for about 2 years after expiry, so those trades show your executions only. P&L and stats are unaffected.',
+          duration: 10_000,
+        });
+      }
 
       await refreshAccounts(targetAccountId);
       clearImportState();

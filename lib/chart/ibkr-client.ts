@@ -21,9 +21,11 @@ const BASE_CLIENT_ID = Number(process.env.IBKR_CLIENT_ID || 7);
 // restart or a re-auth), the old clientId can stay "in use" on the gateway for a
 // while, so immediately reconnecting with the SAME id yields a dead/zombie socket
 // (the bug that forced manual scanner restarts). Cycling through a few ids sidesteps
-// the stale registration so the reconnect is clean. Step of 10 keeps the scanner's
-// ids (7,17,27,37) disjoint from the web's (8,18,28,38).
-const CLIENT_ID_ROTATION = 4;
+// the stale registration so the reconnect is clean. Step of 10 keeps each role's ids
+// disjoint by last digit (scanner 7,17…, web 8,18…, local dev 101,111…). The range is
+// wide because a flaky link can strand several ids at once.
+const CLIENT_ID_ROTATION = 50;
+const MAX_RECONNECT_ATTEMPTS = 3;
 
 // A down gateway fails instantly (connection refused), so this timeout only
 // guards rare hangs. Kept under the scanner's per-fetch budget
@@ -32,6 +34,8 @@ const CLIENT_ID_ROTATION = 4;
 // (the persistent singleton pays this once at startup, not per scan).
 const CONNECT_TIMEOUT_MS = 8_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+// Two sessions of 1-minute bars from Asian exchanges can take IBKR well over 10s.
+const HISTORY_TIMEOUT_MS = 60_000;
 const PACING_WINDOW_MS = 10 * 60 * 1000;
 // IBKR's hard 60/10min historical limit applies ONLY to bars of 30s or smaller;
 // 1-min-and-larger bars have no hard cap, only soft throttling. So gate small
@@ -46,6 +50,11 @@ const PACING_MAX_LARGE_BARS = 700; // >=1min bars: soft-throttle only
 function isSmallBarInterval(interval: string | undefined): boolean {
   return !!interval && interval.endsWith('s');
 }
+
+const CLIENT_ID_IN_USE = 326;
+const NO_DEFINITION = /No security definition/i;
+const NON_CHART_VENUES = new Set(['QBALGO']);
+const CLIENT_ID_IN_USE_MESSAGE = 'IBKR client id in use';
 
 /** IB "info" codes that are connection-status noise, not real errors. */
 const BENIGN_CODES = new Set([2104, 2106, 2107, 2108, 2158, 2103, 2100, 2119, 2168, 2169]);
@@ -62,6 +71,10 @@ const IBKR_SYMBOL_ALIAS: Record<string, string> = {
   FSTX: 'ESTX50', // EUREX Euro Stoxx 50 Future (symbol=ESTX50 in IBKR)
   FSMI: 'SMI', // EUREX Swiss Market Index Future (symbol=SMI in IBKR)
   FCE: 'CAC40', // Euronext Paris CAC 40 Index Future (symbol=CAC40 in IBKR)
+  FESX: 'ESTX50', // EUREX Euro Stoxx 50 (trading class FESX)
+  FIB: 'FTMIB', // IDEM FTSE MIB (trading class FIB)
+  AP: 'SPI', // ASX SPI 200 (trading class AP)
+  CN: 'XINA50', // SGX FTSE China A50 (trading class CN)
 };
 
 // Contract routing for roots that do not trade as USD-denominated CME futures.
@@ -74,14 +87,18 @@ const EXCHANGE_BY_ROOT: Record<string, string> = {
   DAX: 'EUREX', FDAX: 'EUREX', // DAX 40 (Germany, EUR)
   FDXM: 'EUREX', FDXS: 'EUREX',
   MIN: 'IDEM',
-  ESTX50: 'EUREX', FSTX: 'EUREX', // EURO STOXX 50 (Eurozone, EUR)
+  ESTX50: 'EUREX', FSTX: 'EUREX', FESX: 'EUREX', // EURO STOXX 50 (Eurozone, EUR)
+  FIB: 'IDEM',
+  AP: 'SNFE',
+  CN: 'SGX',
   SMI: 'EUREX', FSMI: 'EUREX', // SMI (Switzerland, CHF)
   IBEX35: 'MEFF', // IBEX 35 (Spain, EUR)
   CAC40: 'MONEP', FCE: 'MONEP', // CAC 40 (France, EUR)
   GBL: 'EUREX', FGBL: 'EUREX',
   Z: 'ICEEU',
   K200: 'KSE',
-  HSI: 'HKFE',
+  N225: 'OSE.JPN', N225M: 'OSE.JPN', N225MC: 'OSE.JPN', // Nikkei 225 large / mini / micro (Osaka, JPY)
+  HSI: 'HKFE', MHI: 'HKFE', MCA: 'HKFE', // MCA = MSCI China A50 Connect (USD)
   SPI: 'SNFE',
   SSG: 'SGX',
 };
@@ -89,7 +106,8 @@ const EXCHANGE_BY_ROOT: Record<string, string> = {
 const CURRENCY_BY_ROOT: Record<string, string> = {
   DAX: 'EUR', FDAX: 'EUR',
   FDXM: 'EUR', FDXS: 'EUR', MIN: 'EUR',
-  ESTX50: 'EUR', FSTX: 'EUR',
+  ESTX50: 'EUR', FSTX: 'EUR', FESX: 'EUR', FIB: 'EUR',
+  AP: 'AUD',
   SMI: 'CHF', FSMI: 'CHF',
   IBEX35: 'EUR',
   CAC40: 'EUR', FCE: 'EUR',
@@ -97,7 +115,8 @@ const CURRENCY_BY_ROOT: Record<string, string> = {
   Z: 'GBP',
   NIY: 'JPY',
   K200: 'KRW',
-  HSI: 'HKD',
+  N225: 'JPY', N225M: 'JPY', N225MC: 'JPY',
+  HSI: 'HKD', MHI: 'HKD',
   SPI: 'AUD',
   SSG: 'SGD',
 };
@@ -116,6 +135,7 @@ function exchangeForRoot(root: string): string {
 const TRADING_CLASS_BY_ROOT: Record<string, string> = {
   SI: 'SI', SIL: 'SIL',
   DAX: 'FDAX', FDAX: 'FDAX', FDXM: 'FDXM', FDXS: 'FDXS', MIN: 'MIN',
+  FESX: 'FESX', FIB: 'FIB', AP: 'AP', CN: 'CN',
 };
 
 export function ibkrContractSpecForRoot(root: string): Pick<Contract, 'symbol' | 'exchange' | 'currency' | 'tradingClass'> {
@@ -249,12 +269,19 @@ class IbkrClient {
         this.teardown();
       }, CONNECT_TIMEOUT_MS);
 
-      const onReady = () => { clearTimeout(timer); resolve(); };
-      ib.once(EventName.connected, onReady);
-      ib.once(EventName.nextValidId, onReady);
+      // Ready only once the API handshake completes; the gateway can accept the
+      // socket and then drop it (e.g. a client id still held by a dead connection).
+      ib.once(EventName.nextValidId, () => { clearTimeout(timer); resolve(); });
 
       ib.on(EventName.error, (err: unknown, code: number, reqId: number) => {
         if (BENIGN_CODES.has(code)) return;
+        // A dropped connection can leave its client id registered on the gateway.
+        if (code === CLIENT_ID_IN_USE) {
+          clearTimeout(timer);
+          reject(new Error(CLIENT_ID_IN_USE_MESSAGE));
+          this.teardown();
+          return;
+        }
         const message = `IBKR error ${code}: ${String(err).slice(0, 160)}`;
         // Route the error to whichever request owns reqId; else it's fatal-ish.
         const d = this.detailReqs.get(reqId);
@@ -276,10 +303,13 @@ class IbkrClient {
         // continuous (active/most-liquid) contract — which may not carry a
         // month field — so fall back to the first contract when none match the
         // expiry filter, rather than failing.
-        const future = req.contracts
+        // An exchange-free lookup can also return IBKR's algo venue, which has no chart data.
+        const listed = req.contracts.filter((c) => !NON_CHART_VENUES.has(String(c.exchange)));
+        const candidates = listed.length ? listed : req.contracts;
+        const future = candidates
           .filter((c) => c.lastTradeDateOrContractMonth && String(c.lastTradeDateOrContractMonth) >= req.referenceDate)
           .sort((a, b) => String(a.lastTradeDateOrContractMonth).localeCompare(String(b.lastTradeDateOrContractMonth)));
-        const chosen = future[0] ?? req.contracts[0];
+        const chosen = future[0] ?? candidates[0];
         if (!chosen) { req.reject(new Error('IBKR: no active contract')); return; }
         req.resolve(chosen);
       });
@@ -304,7 +334,11 @@ class IbkrClient {
         },
       );
 
-      ib.on(EventName.disconnected, () => this.teardown());
+      ib.on(EventName.disconnected, () => {
+        clearTimeout(timer);
+        reject(new Error('IBKR disconnected'));
+        this.teardown();
+      });
       ib.connect();
     });
     return this.ready;
@@ -389,11 +423,22 @@ class IbkrClient {
     const cacheKey = `${symbol.trim().toUpperCase()}|${dateStr}`;
     const cached = this.datedContractCache.get(cacheKey);
     if (cached) return cached;
-    const contract = await this.requestContractDetails(
-      symbol,
-      ibkrFuturesContractSpecForDate(symbol, dateStr),
-      dateStr,
-    );
+    const spec = ibkrFuturesContractSpecForDate(symbol, dateStr);
+    let contract: Contract;
+    try {
+      contract = await this.requestContractDetails(symbol, spec, dateStr);
+    } catch (err) {
+      if (!(err instanceof Error && NO_DEFINITION.test(err.message))) throw err;
+      // A root missing from the routing tables defaults to CME; let IBKR find
+      // the exchange that actually lists the contract instead.
+      const lookup: Contract = {
+        symbol: spec.symbol,
+        secType: spec.secType,
+        includeExpired: true,
+        lastTradeDateOrContractMonth: spec.lastTradeDateOrContractMonth,
+      };
+      contract = await this.requestContractDetails(symbol, lookup, dateStr);
+    }
     this.datedContractCache.set(cacheKey, contract);
     return contract;
   }
@@ -414,7 +459,7 @@ class IbkrClient {
       const timer = setTimeout(() => {
         this.historyReqs.delete(reqId);
         reject(new Error(`IBKR historicalData timeout for ${label} ${interval}`));
-      }, REQUEST_TIMEOUT_MS);
+      }, HISTORY_TIMEOUT_MS);
       this.historyReqs.set(reqId, { bars: [], resolve, reject, timer });
       this.ib!.reqHistoricalData(reqId, contract, endDateTime, duration, barSize as BarSizeSetting, 'TRADES', 0, 2, false);
     });
@@ -422,44 +467,53 @@ class IbkrClient {
     return bars;
   }
 
+  /**
+   * Self-heal: a connect/request timeout, disconnect, or stuck socket otherwise
+   * leaves a zombie connection (clientId registered but dead) that never
+   * recovers without a manual restart — exactly what we hit after a gateway
+   * re-auth. Drop it so the next call reconnects fresh. A request that failed
+   * only because the socket was already dead is retried once on a new one. The
+   * pacing guard is not a connection fault, so a healthy socket is left alone.
+   */
+  private async withConnection<T>(request: () => Promise<T>, attempt = 0): Promise<T> {
+    try {
+      return await request();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes('pacing guard')) throw err;
+      this.teardown();
+      // Each reconnect uses the next client id, so a stale registration is skipped.
+      const retryable = message === 'IBKR disconnected' || message === CLIENT_ID_IN_USE_MESSAGE;
+      if (retryable && attempt < MAX_RECONNECT_ATTEMPTS) return this.withConnection(request, attempt + 1);
+      throw err;
+    }
+  }
+
   async fetchRecentCandles(symbol: string, interval: string): Promise<OHLCCandle[]> {
     // Compute bar size first so an unsupported interval fails fast, before we
     // touch (and would then needlessly reset) a healthy connection.
     barSizeForInterval(interval);
     const root = futuresRoot(symbol);
-    try {
+    return this.withConnection(async () => {
       const contract = await this.qualifyActiveContract(root);
-      return await this.fetchHistoricalCandles(contract, root, interval);
-    } catch (err) {
-      // Self-heal: a connect/request timeout, disconnect, or stuck socket
-      // otherwise leaves a zombie connection (clientId registered but dead) that
-      // never recovers without a manual restart — exactly what we hit after a
-      // gateway re-auth. Drop it so the NEXT call reconnects fresh. The pacing
-      // guard is not a connection fault, so leave a healthy socket alone there.
-      const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('pacing guard')) this.teardown();
-      throw err;
-    }
+      return this.fetchHistoricalCandles(contract, root, interval);
+    });
   }
 
   async fetchEquityCandles(symbol: string, interval: string): Promise<OHLCCandle[]> {
     // Validate before touching a healthy connection, matching the futures path.
     barSizeForInterval(interval);
     const normalized = symbol.toUpperCase().trim();
-    try {
+    return this.withConnection(async () => {
       const contract = await this.qualifyEquityContract(normalized);
-      return await this.fetchHistoricalCandles(contract, normalized, interval);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('pacing guard')) this.teardown();
-      throw err;
-    }
+      return this.fetchHistoricalCandles(contract, normalized, interval);
+    });
   }
 
   async fetchFuturesCandlesForDate(symbol: string, interval: string, dateStr: string): Promise<OHLCCandle[]> {
     barSizeForInterval(interval);
     const endDateTime = ibkrEndOfDayUtc(dateStr);
-    try {
+    return this.withConnection(async () => {
       const contract = await this.qualifyFuturesContractForDate(symbol, dateStr);
       // IBKR counts futures sessions: 1 D ending at NY midnight can contain
       // only the next session's overnight bars. Fetch both sessions, then keep
@@ -473,11 +527,7 @@ class IbkrClient {
           : nyDate(instant);
         return day === dateStr;
       });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('pacing guard')) this.teardown();
-      throw err;
-    }
+    });
   }
 
   /**
@@ -490,14 +540,10 @@ class IbkrClient {
     barSizeForInterval(interval);
     const normalized = symbol.toUpperCase().trim();
     const endDateTime = ibkrEndOfDayUtc(dateStr);
-    try {
+    return this.withConnection(async () => {
       const contract = await this.qualifyEquityContract(normalized);
-      return await this.fetchHistoricalCandles(contract, normalized, interval, endDateTime, '1 D');
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if (!message.includes('pacing guard')) this.teardown();
-      throw err;
-    }
+      return this.fetchHistoricalCandles(contract, normalized, interval, endDateTime, '1 D');
+    });
   }
 }
 

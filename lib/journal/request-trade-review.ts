@@ -1,4 +1,5 @@
 import type { AggregatedTrade } from '@/lib/trading/aggregator';
+import { chartSymbol } from '@/lib/trading/futures-symbol';
 import { fetchCandles } from '@/lib/chart/fetch';
 import {
   buildTradeAnalysisContext,
@@ -37,7 +38,7 @@ export async function buildTradeContext(
   let candles: Awaited<ReturnType<typeof fetchCandles>> = [];
   if (!isDemoTrade) {
     try {
-      candles = await fetchCandles(trade.symbol, trade.date, interval);
+      candles = await fetchCandles(chartSymbol(trade.symbol, trade.companyName), trade.date, interval);
     } catch {
       candles = [];
     }

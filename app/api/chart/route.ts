@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { effectiveProviderName, getActiveProvider } from '@/lib/chart/providers';
 import { parseScannerControl, readScannerControl } from '@/lib/scanner/control';
 import { isCryptoMarketDataEnabled, isCryptoMarketDataSymbol } from '@/lib/features/market-data';
+import { FUTURES_HISTORY_EXPIRED, loadFuturesDay } from '@/lib/chart/futures-bars';
+import { INTERVAL_SECONDS, resampleCandles } from '@/lib/chart/multi-day';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
@@ -17,6 +19,16 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Intraday charts of a dated futures contract come from saved 1m bars when possible.
+    const day = INTERVAL_SECONDS[interval] && interval !== '1D' ? await loadFuturesDay(symbol, date) : null;
+    if (day?.status === 'expired') {
+      return NextResponse.json({ candles: [], unavailable: 'expired', error: FUTURES_HISTORY_EXPIRED });
+    }
+    if (day) {
+      const candles = interval === '1m' ? day.candles : resampleCandles(day.candles, interval);
+      return NextResponse.json({ candles, provider: day.source });
+    }
+
     const control = await readScannerControl().catch(() => parseScannerControl(null));
     const provider = getActiveProvider(symbol, {
       preferredEquitiesProvider: control.providers.equity,

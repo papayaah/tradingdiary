@@ -177,6 +177,18 @@ export const serverWatchState = pgTable("server_watch_state", {
     updatedAt: timestamp("updated_at", { mode: 'string' }).notNull().defaultNow(),
 });
 
+// One futures contract's 1-minute bars for one ET calendar day, shared by all
+// users. Saved because IBKR stops serving a contract ~2 years after expiry.
+export const futuresBars = pgTable("futures_bars", {
+    contract: text("contract").notNull(), // ROOT:YYYYMM, e.g. N225M:202703
+    date: text("date").notNull(), // YYYYMMDD (ET calendar date)
+    candles: jsonb("candles").notNull(), // OHLCCandle[] at 1m
+    source: text("source").notNull(),
+    fetchedAt: timestamp("fetched_at", { mode: 'string' }).notNull().defaultNow(),
+}, (t) => [
+    primaryKey({ columns: [t.contract, t.date] }),
+]);
+
 // Deduplicated alerts. The unique index is the authoritative dedup guarantee.
 export const serverWatchAlert = pgTable("server_watch_alert", {
     id: uuid("id").primaryKey().defaultRandom(),

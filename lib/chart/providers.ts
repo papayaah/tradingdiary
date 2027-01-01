@@ -703,7 +703,7 @@ export class FallbackProvider implements ChartProvider {
 // have a reliable Yahoo futures endpoint. Exhausted fallback therefore means
 // "no data" rather than a failed scan/request.
 const IBKR_PRIMARY_FUTURES_ROOTS = new Set([
-  'K200', 'HSI', 'SPI', 'SSG',
+  'K200', 'HSI', 'MHI', 'SPI', 'SSG', 'N225', 'N225M', 'N225MC',
   // European index futures Yahoo can't serve reliably — IBKR is the primary.
   'DAX', 'FDAX', 'FDXM', 'FDXS', 'MIN', 'ESTX50', 'FSTX', 'CAC40', 'FCE', 'IBEX35', 'SMI', 'FSMI',
 ]);
