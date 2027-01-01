@@ -212,17 +212,17 @@ export default function PaperDayView({ dateParam, targetSymbol }: { dateParam: s
                     aria-expanded={open}
                   >
                     <ChevronRight size={16} className={`mt-0.5 shrink-0 text-ink-soft transition-transform ${open ? 'rotate-90 text-ink' : ''}`} />
-                    <span className="w-[66px] shrink-0 text-[0.9rem] text-ink-soft">{fmtTime(trade.firstTradeTime)}</span>
+                    <span className="w-[74px] shrink-0 text-[1rem] text-ink-soft">{fmtTime(trade.firstTradeTime)}</span>
                     <div className="min-w-0 flex-1">
-                      <span className="text-[1rem] text-ink">{trade.symbol}</span>
-                      <span className="ml-2 text-[0.85rem] text-ink-soft">{trade.side === 'LONG' ? 'Long' : 'Short'}</span>
-                      {trade.companyName && <div className="truncate text-[0.78rem] text-ink-soft">{trade.companyName}</div>}
+                      <span className="text-[1.1rem] text-ink">{trade.symbol}</span>
+                      <span className="ml-2 text-[0.95rem] text-ink-soft">{trade.side === 'LONG' ? 'Long' : 'Short'}</span>
+                      {trade.companyName && <div className="truncate text-[0.9rem] text-ink-soft">{trade.companyName}</div>}
                     </div>
                     {trade.isOpen ? (
                       <span className="shrink-0 text-right">
-                        <span className="rounded-md border-2 border-line-soft px-2 py-0.5 text-[0.75rem] text-ink-soft">Open</span>
+                        <span className="rounded-md border-2 border-line-soft px-2 py-0.5 text-[0.9rem] text-ink-soft">Open</span>
                         {trade.unrealizedPnL != null && (
-                          <span className="mt-0.5 block text-[0.75rem] text-ink-soft">Unrealized {formatCurrency(trade.unrealizedPnL, currency)}</span>
+                          <span className="mt-0.5 block text-[0.9rem] text-ink-soft">Unrealized {formatCurrency(trade.unrealizedPnL, currency)}</span>
                         )}
                       </span>
                     ) : (

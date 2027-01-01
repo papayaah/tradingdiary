@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import type { AggregatedTrade } from '@/lib/trading/aggregator';
 import { pnlColorClass, formatVolume } from '@/lib/utils/format';
 import { formatExchangeTime } from '@/lib/trading/exchange-time';
+import { chartSymbol } from '@/lib/trading/futures-symbol';
 import { formatCurrency } from '@/lib/currency';
 import { getTradePnlDisplay } from '@/lib/trading/pnl-display';
 import {
@@ -340,7 +341,7 @@ function TradeRow({
                 />
                 <div className="flex-1 min-w-0">
                   <TradeChart
-                    symbol={trade.symbol}
+                    symbol={chartSymbol(trade.symbol, trade.companyName)}
                     date={trade.date}
                     transactions={hydratedTrade.transactions ?? []}
                     onReplayDataChange={setReplaySnapshot}

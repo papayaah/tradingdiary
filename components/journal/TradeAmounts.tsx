@@ -6,7 +6,7 @@ export default function TradeAmounts({ trade, currency, highlight = false }: { t
   const amount = getTradePnlDisplay(trade, currency, false);
   return (
     <span className="inline-flex shrink-0 flex-col items-end gap-1 whitespace-nowrap text-right align-top font-hand tabular-nums">
-      <span className={highlight ? 'relative isolate text-[1.1rem] leading-6 text-ink' : undefined}>
+      <span className={highlight ? 'relative isolate text-[1.2rem] leading-7 text-ink' : undefined}>
         {highlight && (
           <span
             aria-hidden="true"
@@ -20,7 +20,7 @@ export default function TradeAmounts({ trade, currency, highlight = false }: { t
         {formatCurrency(amount.primaryAmount, amount.primaryCurrency)}
       </span>
       {amount.isConverted && (
-        <span className="text-[0.8rem] leading-4 text-ink-soft">
+        <span className="text-[0.9rem] leading-5 text-ink-soft">
           {trade.fxRateToAccount && trade.accountCurrency === currency
             ? formatCurrency(amount.secondaryAmount!, currency)
             : 'FX pending'}

@@ -110,7 +110,7 @@ export default function ExecutionAuditPanel({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-muted uppercase tracking-wider">
+        <div className="flex flex-wrap items-center gap-1.5 text-[0.8rem] font-bold text-muted uppercase tracking-wider">
           <FileSearch size={12} />
           {collapsible ? (
             <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
@@ -127,20 +127,20 @@ export default function ExecutionAuditPanel({
           onClick={copyAudit}
           disabled={rows.length === 0 || copyState === 'copying'}
           title="Copy all executions and column headers as a table"
-          className="inline-flex shrink-0 items-center gap-1.5 border border-card-border bg-card-bg px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 border border-card-border bg-card-bg px-2.5 py-1.5 text-[0.85rem] font-medium text-foreground transition-colors hover:bg-muted-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
           {copyState === 'copied' ? `Copied ${rows.length} fills` : copyState === 'copying' ? 'Copying…' : selectedDay && !dayOnly ? 'Copy all executions' : 'Copy executions'}
         </button>
       </div>
-      <p role="status" className={copyState === 'failed' ? 'text-[11px] text-loss' : 'sr-only'}>
+      <p role="status" className={copyState === 'failed' ? 'text-[0.85rem] text-loss' : 'sr-only'}>
         {copyState === 'failed'
           ? 'Copy failed. Right-click the selected text and choose Copy.'
           : copyState === 'copied' ? 'Execution audit table copied with column headers.' : ''}
       </p>
 
       {copyState === 'copied' && !manualText && (
-        <button type="button" className="text-xs text-muted underline"
+        <button type="button" className="text-[0.85rem] text-muted underline"
           onClick={() => { if (tableRef.current) setManualText(tableText(tableRef.current)); }}>
           Paste empty? Select text for manual copy
         </button>
@@ -148,14 +148,14 @@ export default function ExecutionAuditPanel({
       {manualText && (
         <textarea readOnly aria-label="Execution table text" value={manualText}
           onFocus={event => event.currentTarget.select()} autoFocus
-          className="w-full border border-card-border bg-card-bg p-2 font-mono text-xs text-foreground" />
+          className="w-full border border-card-border bg-card-bg p-2 font-mono text-[0.85rem] text-foreground" />
       )}
 
       {replaySnapshot !== undefined && <CopyReplayData snapshot={replaySnapshot} transactions={transactions} />}
 
       <div hidden={!expanded} className="max-h-96 overflow-auto rounded-lg border border-card-border">
-        <table ref={tableRef} className="w-full min-w-[820px] text-[11px] tabular-nums border-collapse">
-          <thead className="sticky top-0 bg-card-bg">
+        <table ref={tableRef} className="w-full min-w-[980px] text-[0.9rem] tabular-nums border-collapse">
+          <thead className="sticky top-0 bg-card-bg text-[0.78rem]">
             <tr className="border-b border-card-border bg-muted-bg/40 text-muted">
               <th className="px-3 py-2 text-left font-medium uppercase tracking-wider">Date</th>
               <th className="px-3 py-2 text-left font-medium uppercase tracking-wider">Time</th>
@@ -201,8 +201,8 @@ export default function ExecutionAuditPanel({
                   <td className="px-3 py-2 text-right text-foreground">
                     {avgCost > 0 ? `${sym}${avgCost.toFixed(4)}` : <span className="text-muted">—</span>}
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-muted font-mono text-[10px]">{t.tradeId}</td>
-                  <td className="px-3 py-2 whitespace-nowrap text-[10px] text-muted">
+                  <td className="px-3 py-2 whitespace-nowrap text-muted font-mono text-[0.8rem]">{t.tradeId}</td>
+                  <td className="px-3 py-2 whitespace-nowrap text-[0.8rem] text-muted">
                     {source ? (
                       <>
                         <span className="text-foreground font-medium">{source.source}</span>

@@ -54,8 +54,8 @@ describe('execution replay', () => {
   it.each([5, 100])('marks short contracts at multiplier %i and charges fees', (multiplier) => {
     const fills = [
       fill(1, -2, 21, { multiplier }),
-      fill(2, 1, 20, { multiplier }),
-      fill(3, 1, 19, { multiplier }),
+      fill(2, 1, 20, { multiplier, brokerOrderId: 'B' }),
+      fill(3, 1, 19, { multiplier, brokerOrderId: 'C' }),
     ];
     const { points } = buildReplay(splitIntoTradeGroups(fills));
     expect(points[1]).toMatchObject({
@@ -89,6 +89,20 @@ it('scales with execution events and compresses same-second bursts', () => {
   expect(replayTiming(longer).preview).toBeGreaterThan(3);
 });
 
+it('collapses a routed market order without broker order ids into one execution', () => {
+  const { points } = buildReplay(
+    splitIntoTradeGroups([
+      fill(1, 600, 88.8, { time: '11:30:00' }),
+      fill(2, -150, 88.575, { time: '11:38:39' }),
+      fill(3, -371, 88.57, { time: '11:38:39' }),
+      fill(4, -79, 88.56, { time: '11:38:40' }),
+    ]),
+  );
+  expect(points).toHaveLength(2);
+  expect(points[1]).toMatchObject({ quantity: 600, count: 3, position: 0 });
+  expect(points[1].price).toBeCloseTo((150 * 88.575 + 371 * 88.57 + 79 * 88.56) / 600, 6);
+});
+
 describe('shared execution ledger', () => {
   it('attributes broker net once on a reversal and allocates both sides of the commission', () => {
     const rows = [
@@ -119,10 +133,10 @@ describe('shared execution ledger', () => {
 
   it('keeps accounts separate and reconciles a partial exit across broker days', () => {
     const rows = [
-      fill(1, 2, 100),
-      fill(2, 1, 130),
-      fill(3, -2, 110, { realizedPnL: 18 }),
-      fill(4, -1, 135, { tradeDate: '20261215' }),
+      fill(1, 2, 100, { brokerOrderId: 'A' }),
+      fill(2, 1, 130, { brokerOrderId: 'B' }),
+      fill(3, -2, 110, { realizedPnL: 18, brokerOrderId: 'C' }),
+      fill(4, -1, 135, { tradeDate: '20261215', brokerOrderId: 'D' }),
       fill(5, -1, 100, { accountId: 'b', side: 'SELLTOOPEN' }),
     ];
     const days = aggregateByDay(rows);

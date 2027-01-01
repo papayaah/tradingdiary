@@ -9,6 +9,7 @@ import {
   usePlaybackEngine,
 } from '@/lib/replay/engine';
 import { formatInstantClock } from '@/lib/chart/execution-time';
+import { chartSymbol } from '@/lib/trading/futures-symbol';
 import { useDisplayTimezone } from '@/lib/hooks/useDisplayTimezone';
 import { computeRoundTrips, getRoundTripState } from '@/lib/replay/round-trips';
 import ReplayTimeline from '@/components/replay/ReplayTimeline';
@@ -211,7 +212,7 @@ export default function ReplayExperience({
             </div>
           </div>
           <ReplayChart
-            symbol={symbol}
+            symbol={symbol ? chartSymbol(symbol, dayTransactions.find((t) => t.symbol === symbol)?.companyName) : symbol}
             date={selectedDate}
             transactions={dayTransactions}
             currentTimeSeconds={playback.currentTimeSeconds}

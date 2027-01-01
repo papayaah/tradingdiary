@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { fetchCandles } from '@/lib/chart/fetch';
+import { ChartHistoryUnavailableError, fetchCandles } from '@/lib/chart/fetch';
 import { etWallClockToEpochSeconds } from '@/lib/chart/execution-time';
 import { chartDates, INTERVAL_SECONDS, MAX_CHART_DAYS, mergeCandles, resampleCandles } from '@/lib/chart/multi-day';
 import type { OHLCCandle } from '@/lib/chart/types';
@@ -76,6 +76,7 @@ export default function PaperTradeChart({
   const [candles, setCandles] = useState<OHLCCandle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [historyNote, setHistoryNote] = useState('');
 
   useEffect(() => {
     setInterval(defaultInterval);
@@ -88,6 +89,7 @@ export default function PaperTradeChart({
     let cancelled = false;
     setLoading(true);
     setError('');
+    setHistoryNote('');
     const load = multiDay
       ? fetchDays(symbol, days, MULTI_DAY_SOURCE).then((bars) => resampleCandles(bars, interval))
       : fetchCandles(symbol, days[0], interval);
@@ -110,7 +112,13 @@ export default function PaperTradeChart({
         setCandles(framed.length >= 3 ? framed : raw);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load chart');
+        if (cancelled) return;
+        if (e instanceof ChartHistoryUnavailableError) {
+          setCandles([]);
+          setHistoryNote(e.message);
+        } else {
+          setError(e instanceof Error ? e.message : 'Failed to load chart');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -131,23 +139,26 @@ export default function PaperTradeChart({
   return (
     <div>
       <div className="flex items-center gap-1.5 px-3 pt-3">
-        {options.map((iv) => (
+        {!historyNote && options.map((iv) => (
           <button
             key={iv}
             type="button"
             onClick={() => setInterval(iv)}
-            className={`rounded-[9px] px-2.5 py-0.5 text-[0.8rem] transition-colors ${
+            className={`rounded-[9px] px-2.5 py-0.5 text-[0.9rem] transition-colors ${
               interval === iv ? 'bg-paper-2 text-ink' : 'text-ink-soft hover:text-ink'
             }`}
           >
             {iv}
           </button>
         ))}
-        {multiDay && <span className="ml-auto text-[0.8rem] text-ink-soft">{dates!.length} days</span>}
+        {multiDay && <span className="ml-auto text-[0.9rem] text-ink-soft">{dates!.length} days</span>}
       </div>
       <div className="px-2 pb-2">
         {loading && <div className="flex items-center justify-center py-16 text-[0.9rem] text-ink-soft">Loading chart…</div>}
         {!loading && error && <div className="flex items-center justify-center py-16 text-[0.9rem] text-ink-soft">{error}</div>}
+        {!loading && historyNote && (
+          <p className="px-2 pb-1 text-[0.95rem] text-ink-soft">{historyNote} Your fills and P&amp;L are unaffected.</p>
+        )}
         {!loading && !error && (
           <PaperCandleChart
             candles={candles}

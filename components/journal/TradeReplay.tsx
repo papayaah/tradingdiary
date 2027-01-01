@@ -5,6 +5,7 @@ import { Play, Download } from 'lucide-react';
 import type { TradeGroup } from '@/lib/trading/trade-groups';
 import { buildReplay, type Replay } from '@/lib/trade-replay/model';
 import { replayTiming } from '@/lib/trade-replay/timing';
+import { withReplayCandles } from '@/lib/trade-replay/load-candles';
 import { landscape, makeTemplate } from '@/lib/trade-replay/template';
 
 const button =
@@ -21,9 +22,9 @@ export default function TradeReplay({ groups }: { groups: TradeGroup[] }) {
     }
   }, [groups, visible]);
   if (groups.some((g) => g.missingEntry))
-    return <p className="text-xs text-muted">Replay unavailable. Some opening fills are missing from the imported history.</p>;
+    return <p className="text-[0.9rem] text-muted">Replay unavailable. Some opening fills are missing from the imported history.</p>;
   if (groups.some((g) => g.isOpen))
-    return <p className="text-xs text-muted">Trade replay is available when the position closes.</p>;
+    return <p className="text-[0.9rem] text-muted">Trade replay is available when the position closes.</p>;
   return (
     <div className="space-y-2">
       <button type="button" className={button} aria-expanded={visible} onClick={() => setVisible(!visible)}>
@@ -31,9 +32,26 @@ export default function TradeReplay({ groups }: { groups: TradeGroup[] }) {
         {visible ? 'Close replay' : 'Generate Trade Replay'}
       </button>
       {result?.error && <p role="alert">{result.error}</p>}
-      {result?.data && <Player data={result.data} />}
+      {result?.data && <CandleLoader data={result.data} />}
     </div>
   );
+}
+
+function CandleLoader({ data }: { data: Replay }) {
+  const [loaded, setLoaded] = useState<{ source: Replay; data: Replay } | null>(null);
+  useEffect(() => {
+    let active = true;
+    withReplayCandles(data)
+      .catch(() => data)
+      .then((next) => {
+        if (active) setLoaded({ source: data, data: next });
+      });
+    return () => {
+      active = false;
+    };
+  }, [data]);
+  if (loaded?.source !== data) return <p className="text-[0.9rem] text-muted">Loading price candles…</p>;
+  return <Player data={loaded.data} />;
 }
 
 function Player({ data }: { data: Replay }) {
@@ -124,7 +142,7 @@ function Player({ data }: { data: Replay }) {
             setTime(Number(e.target.value));
           }}
         />
-        <span className="text-xs tabular-nums">
+        <span className="text-[0.9rem] tabular-nums">
           {Math.floor(time)} / {duration}s
         </span>
         {progress === null ? (

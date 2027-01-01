@@ -14,6 +14,7 @@ export const neon = {
   avg: '#ffcf56',
   position: '#b097ff',
   cyan: '#60def9',
+  candle: '#a3b0d4',
 };
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 5 });
 const money = new Intl.NumberFormat('en-US', {
@@ -26,17 +27,21 @@ type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export function makeTemplate(data: Replay, theme = neon, format = landscape) {
   const { motion, eventIndex, events } = replayTiming(data);
-  const { points, symbol, currency, unit } = data;
+  const { points, symbol, currency, unit, candles } = data;
+  const bars = candles?.bars ?? [];
   const { width: w, height: h } = format;
   const first = points[0],
     last = points[points.length - 1];
-  const start = first.timestamp,
-    span = last.timestamp - start;
+  const barMs = (candles?.minutes ?? 0) * 60_000;
+  // Widen the time axis so the first and last candles are drawn whole.
+  const start = Math.min(first.timestamp, bars[0]?.timestamp ?? Infinity),
+    end = Math.max(last.timestamp, (bars[bars.length - 1]?.timestamp ?? -Infinity) + barMs),
+    span = end - start;
   const left = 155,
     right = w - 160,
     top = 322,
     bottom = h - 164;
-  const prices = points.map((p) => p.price);
+  const prices = [...points.map((p) => p.price), ...bars.flatMap((b) => [b.high, b.low])];
   const min = Math.min(...prices),
     max = Math.max(...prices);
   const pad = Math.max((max - min) * 0.18, Math.abs(min) * 0.0001, 0.00001);
@@ -61,6 +66,18 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
     const fraction = span ? (p.timestamp - start) / span : order;
     return { x: x(fraction), y: y(p.price), at: 0.85 * eventIndex[i] / Math.max(1, events - 1) + 0.15 * order };
   });
+  const bodyWidth = span ? Math.min(28, Math.max(1.5, ((right - left) * barMs * 0.62) / span)) : 0;
+  const candleShapes = span
+    ? bars.map((b) => ({
+        start: x((b.timestamp - start) / span),
+        center: x((b.timestamp + barMs / 2 - start) / span),
+        high: y(b.high),
+        low: y(b.low),
+        top: y(Math.max(b.open, b.close)),
+        bottom: y(Math.min(b.open, b.close)),
+        up: b.close >= b.open,
+      }))
+    : [];
   const tickStep =
     [
       1000, 5000, 10000, 30000, 60000, 300000, 600000, 1800000, 3600000, 7200000, 14400000, 21600000,
@@ -69,7 +86,7 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
   const ticks =
     span >= 5000
       ? Array.from(
-          { length: Math.floor((last.timestamp - Math.ceil(start / tickStep) * tickStep) / tickStep) + 1 },
+          { length: Math.floor((end - Math.ceil(start / tickStep) * tickStep) / tickStep) + 1 },
           (_, i) => {
             const date = new Date((Math.ceil(start / tickStep) + i) * tickStep);
             return {
@@ -182,7 +199,7 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
       text(tick.time, tick.x, bottom + 68, 22, theme.muted, 'center', 170, 500);
     }
     ctx.beginPath();
-    ctx.moveTo(left, bottom);
+    ctx.moveTo(coords[0].x, bottom);
     for (let i = 0; i <= n; i++) {
       ctx.lineTo(coords[i].x, areaY(points[i].position));
       ctx.lineTo(i === n ? endX : coords[i + 1].x, areaY(points[i].position));
@@ -194,6 +211,21 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
     ctx.strokeStyle = theme.position + '91';
     ctx.lineWidth = 2;
     ctx.stroke();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+    for (const c of candleShapes) {
+      if (progress < 1 && c.start > endX) break;
+      line(c.center, c.high, c.center, c.low, theme.candle, 1.5);
+      const height = Math.max(1.5, c.bottom - c.top);
+      ctx.fillStyle = c.up ? theme.background : theme.candle + 'd0';
+      ctx.fillRect(c.center - bodyWidth / 2, c.top, bodyWidth, height);
+      ctx.strokeStyle = theme.candle;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(c.center - bodyWidth / 2, c.top, bodyWidth, height);
+    }
+    ctx.restore();
     ctx.setLineDash([14, 9]);
     for (let i = 0; i <= n; i++) {
       if (!points[i].position) continue;
@@ -204,7 +236,7 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
     }
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.moveTo(left, coords[0].y);
+    ctx.moveTo(coords[0].x, coords[0].y);
     for (let i = 1; i <= n; i++) ctx.lineTo(coords[i].x, coords[i].y);
     ctx.lineTo(endX, endY);
     ctx.strokeStyle = theme.white;
@@ -230,7 +262,8 @@ export function makeTemplate(data: Replay, theme = neon, format = landscape) {
     ctx.stroke();
     text(label, tagX, tagY + 9, 26, theme.white, 'center', 380);
     text(
-      'Execution prices only   •   Net of fees, marked at each fill   •   ' + p.zone + '   •   ' + currency,
+      (bars.length ? candles!.minutes + '-min candles' : 'Execution prices only') +
+        '   •   Net of fees, marked at each fill   •   ' + p.zone + '   •   ' + currency,
       left,
       h - 36,
       23,

@@ -9,6 +9,7 @@ import type { ReplayChartSnapshot } from '@/lib/chart/replay-export';
 import { getDB } from '@/lib/db/database';
 import { tradingDayKey } from '@/lib/trading/trading-day';
 import { compareExecutionOrder } from '@/lib/trading/execution-order';
+import { chartSymbol } from '@/lib/trading/futures-symbol';
 import { formatCurrency } from '@/lib/currency';
 import type { AggregatedTrade } from '@/lib/trading/aggregator';
 import type { TransactionRecord } from '@/lib/db/schema';
@@ -109,7 +110,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
   return (
     <div className="pb-5 pl-7">
       {/* Header stats */}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.85rem] text-ink-soft">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[0.95rem] text-ink-soft">
         {entry != null && exit != null && (
           <span>
             Entry <span className="text-ink">{formatCurrency(entry, nativeCurrency)}</span> → Exit{' '}
@@ -136,7 +137,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
       <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_300px]">
         <div className="min-w-0 overflow-hidden rounded-[12px] border-[2.5px] border-line bg-paper-card">
           <PaperTradeChart
-            symbol={trade.symbol}
+            symbol={chartSymbol(trade.symbol, trade.companyName)}
             transactions={chartFills}
             highlightedExecutionId={highlightedId}
             onHover={setHighlightedId}
@@ -146,7 +147,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
 
         <div className="flex flex-col gap-4">
           <div>
-            <div className="mb-1.5 flex items-center justify-between text-[0.85rem] text-ink-soft">
+            <div className="mb-1.5 flex items-center justify-between text-[0.95rem] text-ink-soft">
               <span>Day executions</span>
               <span>{trade.executions}</span>
             </div>
@@ -155,7 +156,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
             </div>
             <div className="max-h-[200px] overflow-y-auto rounded-[12px] border-[2.5px] border-line bg-paper-card p-1">
               {fills.length === 0 && (
-                <div className="px-2 py-3 text-center text-[0.85rem] text-ink-soft">{current ? 'Could not load executions. Close and reopen this trade to retry.' : 'Loading executions…'}</div>
+                <div className="px-2 py-3 text-center text-[0.95rem] text-ink-soft">{current ? 'Could not load executions. Close and reopen this trade to retry.' : 'Loading executions…'}</div>
               )}
               {fills.map((fill) => (
                 <div
@@ -164,9 +165,9 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
                   onMouseLeave={() => setHighlightedId(null)}
                   className={`flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors ${highlightedId === fill.tradeId ? 'bg-paper-2' : 'hover:bg-paper-2'}`}
                 >
-                  <span className="w-[62px] shrink-0 text-[0.8rem] text-ink-soft">{fmtTime(fill.time)}</span>
-                  <span className="flex-1 truncate text-[0.82rem] text-ink">{sideLabel(fill.side)}</span>
-                  <span className="shrink-0 font-sans text-[0.82rem] tabular-nums text-ink">
+                  <span className="w-[70px] shrink-0 text-[0.9rem] text-ink-soft">{fmtTime(fill.time)}</span>
+                  <span className="flex-1 truncate text-[0.95rem] text-ink">{sideLabel(fill.side)}</span>
+                  <span className="shrink-0 font-sans text-[0.95rem] tabular-nums text-ink">
                     {fill.quantity.toLocaleString()} @ {formatCurrency(fill.price, fill.currency || nativeCurrency)}
                   </span>
                 </div>
@@ -175,7 +176,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
           </div>
 
           <div>
-            <div className="mb-1.5 text-[0.85rem] text-ink-soft">Trade reflection</div>
+            <div className="mb-1.5 text-[0.95rem] text-ink-soft">Trade reflection</div>
             <textarea
               defaultValue={note}
               onBlur={(event) => onSaveNote(event.target.value.trim())}
@@ -187,7 +188,7 @@ export default function PaperTradeDetail({ trade, accountId, currency, note, onS
       </div>
 
       {/* Net P&L echo under the detail for quick reference */}
-      <div className="mt-3 text-[0.85rem] text-ink-soft">
+      <div className="mt-3 text-[0.95rem] text-ink-soft">
         Day net P&amp;L{' '}
         <span className={`font-hand text-[1.05rem] tabular-nums ${win ? 'text-paper-profit' : 'text-paper-loss'}`}>
           <TradeAmounts trade={trade} currency={currency} />

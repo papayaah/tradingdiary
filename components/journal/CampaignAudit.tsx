@@ -77,12 +77,12 @@ export default function CampaignAudit({ history, journalRow, storageKey, highlig
           {options.map(groups => <option key={openingId(groups[0])} value={openingId(groups[0])}>{label(groups)} · {campaignFills(groups).length} fills</option>)}
         </select> : <span>{label(active)}</span>)}
     </div>
-    {!daily && (options.length > 1 || !dayGroups.length) && <p className="text-xs text-muted">
+    {!daily && (options.length > 1 || !dayGroups.length) && <p className="text-[0.9rem] text-muted">
       The journal total covers all {journalRow.executions} fills on {dateLabel(day)}. This view follows the selected campaign across dates.
     </p>}
-    {!daily && <p className="text-xs text-muted">Highlighted rows belong to the selected trading day. Dates show execution time.</p>}
+    {!daily && <p className="text-[0.9rem] text-muted">Highlighted rows belong to the selected trading day. Dates show execution time.</p>}
     {!daily && (previous || next || active.length > 1) && (
-      <details className="text-xs text-muted">
+      <details className="text-[0.9rem] text-muted">
         <summary className="cursor-pointer">Link or separate trades · saved in this browser</summary>
         <div className="mt-2 flex flex-col items-start gap-2 text-foreground">
           {previous && <button type="button" onClick={() => toggle(boundary(previous[previous.length - 1], active[0]))}>Link previous · {label(previous)}</button>}
@@ -100,7 +100,7 @@ export default function CampaignAudit({ history, journalRow, storageKey, highlig
         {!replay.some(g => g.isOpen) && <> · Net P&amp;L {net.toLocaleString('en-US', { style: 'currency', currency: replay[0].currency, signDisplay: 'exceptZero' })}</>}
       </p>
       <TradeReplay key={JSON.stringify([daily, replay.map(g => [openingId(g), g.closedDate, g.executions, g.nativeNetPnL])])} groups={replay} />
-    </> : <p className="text-xs text-muted">Choose Full campaign to replay positions that span trading days or are still open.</p>}
+    </> : <p className="text-[0.9rem] text-muted">Choose Full campaign to replay positions that span trading days or are still open.</p>}
     <ExecutionAuditPanel key={daily ? day : JSON.stringify(active.map(openingId))}
       groups={daily ? dayAudit : active} transactions={daily ? history : fills} selectedDay={day} dayOnly={daily}
       highlightedExecutionId={highlightedId} onExecutionHover={onHover} />
